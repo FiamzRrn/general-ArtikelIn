@@ -1,7 +1,15 @@
 ﻿node_modules/
-.env
+
+# secrets
+.env*
+!.env.example
+
+# local data and tool folders
 data/
 supabase/.temp/
 .vercel
 
-env
+# logs and OS clutter
+*.log
+.DS_Store
+Thumbs.db

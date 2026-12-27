@@ -27,7 +27,7 @@ function showView(loggedIn) {
 }
 
 function badge(status) {
-  const map = { draft_wp: ['ok', 'Draf'], published: ['ok', 'Terpublish'], failed: ['bad', 'Gagal'], generated: ['neutral', 'Menunggu'] };
+  const map = { draft_wp: ['ok', 'Draf'], published: ['ok', 'Terpublish'], failed: ['bad', 'Gagal'], generated: ['pending', 'Menunggu'] };
   const [cls, label] = map[status] || ['neutral', status];
   return `<span class="badge ${cls}">${label}</span>`;
 }
@@ -35,6 +35,13 @@ function badge(status) {
 function scoreBadge(v) {
   const cls = v >= 80 ? 'ok' : v >= 60 ? 'warn' : 'bad';
   return `<span class="badge ${cls}">${v ?? '-'}</span>`;
+}
+
+function resultActions(articleId, wpLink) {
+  return `<div class="row-actions">
+    <button class="btn small" data-view-article="${articleId}">Lihat artikel</button>
+    ${wpLink ? `<a class="btn small" href="${esc(wpLink)}" target="_blank" rel="noopener">Buka WordPress</a>` : ''}
+  </div>`;
 }
 
 function tableSkeleton(columns, rows = 5) {
@@ -126,19 +133,38 @@ document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', (
 function applyTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-  const toggleBtn = $('#theme-toggle');
-  if (toggleBtn) {
-    toggleBtn.setAttribute('aria-label', isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap');
-    toggleBtn.setAttribute('aria-pressed', String(isDark));
-  }
+  document.querySelectorAll('.theme-toggle').forEach(button => {
+    button.setAttribute('aria-label', isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap');
+    button.setAttribute('aria-pressed', String(isDark));
+  });
 }
 
 applyTheme(localStorage.getItem('theme') || 'light');
 
-$('#theme-toggle')?.addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', next);
-  applyTheme(next);
+document.querySelectorAll('.theme-toggle').forEach(button => {
+  button.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('theme', next);
+    applyTheme(next);
+  });
+});
+
+// ---------- Sidebar ----------
+function applySidebar(collapsed) {
+  $('#app-view').classList.toggle('sidebar-collapsed', collapsed);
+  const button = $('#sidebar-toggle');
+  const label = collapsed ? 'Tampilkan sidebar' : 'Sembunyikan sidebar';
+  button.setAttribute('aria-expanded', String(!collapsed));
+  button.setAttribute('aria-label', label);
+  button.title = label;
+}
+
+applySidebar(localStorage.getItem('sidebarCollapsed') === 'true');
+
+$('#sidebar-toggle').addEventListener('click', () => {
+  const collapsed = !$('#app-view').classList.contains('sidebar-collapsed');
+  localStorage.setItem('sidebarCollapsed', String(collapsed));
+  applySidebar(collapsed);
 });
 
 const loaders = {
@@ -156,7 +182,7 @@ const loaders = {
     $('#stat-scheduled').textContent = d.scheduled;
     const jobs = await api('/jobs');
     const statusLabel = {
-      queued: ['neutral', 'Menunggu'],
+      queued: ['pending', 'Menunggu'],
       processing: ['warn', 'Diproses'],
       published: ['ok', 'Terpublish'],
       failed: ['bad', 'Gagal'],
@@ -173,15 +199,14 @@ const loaders = {
         : '-';
       const previewId = j.generated_article_id || j.published_article_id;
       const result = previewId
-        ? `<button class="btn small" data-view-article="${previewId}">Lihat artikel</button>
-           ${j.article_wp_link ? `<a class="btn small" href="${esc(j.article_wp_link)}" target="_blank" rel="noopener">Buka WordPress</a>` : ''}`
+        ? resultActions(previewId, j.article_wp_link)
         : esc(j.error || '-');
       return `<tr>
         <td>${esc(j.keyword)}</td>
         <td>${esc(j.website_name || '-')}</td>
         <td>${esc(schedule)} WIB</td>
-        <td><span class="badge ${cls}">${label}</span></td>
-        <td>${result}</td>
+        <td class="center"><span class="badge ${cls}">${label}</span></td>
+        <td class="center">${result}</td>
       </tr>`;
     }).join('') || '<tr><td colspan="5" class="empty-row">Tidak ada keyword pada filter ini</td></tr>';
   },
@@ -205,10 +230,12 @@ async function loadWebsites() {
   $('#website-rows').innerHTML = rows.map(w => `
     <tr>
       <td>${esc(w.name)}</td><td>${esc(w.url)}</td><td>${esc(w.username)}</td>
-      <td>${w.last_status === 'connected' ? '<span class="badge ok">Connected</span>' : w.last_status === 'failed' ? '<span class="badge bad">Failed</span>' : '<span class="badge neutral">Belum dites</span>'}</td>
-      <td>
-        <button class="btn small" data-test="${w.id}">Test</button>
-        <button class="btn small" data-del="${w.id}">Hapus</button>
+      <td class="center">${w.last_status === 'connected' ? '<span class="badge ok">Connected</span>' : w.last_status === 'failed' ? '<span class="badge bad">Failed</span>' : '<span class="badge neutral">Belum dites</span>'}</td>
+      <td class="center">
+        <div class="row-actions">
+          <button class="btn small" data-test="${w.id}">Test</button>
+          <button class="btn small" data-del="${w.id}">Hapus</button>
+        </div>
       </td>
     </tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada website</td></tr>';
 }
@@ -305,9 +332,10 @@ async function loadArticles() {
   const rows = await api('/articles');
   $('#article-rows').innerHTML = rows.map(a => `
     <tr>
-      <td>${a.id}</td><td>${esc(a.keyword)}</td><td>${scoreBadge(a.seo_score)}</td><td>${scoreBadge(a.geo_score)}</td>
-      <td>${badge(a.status)}</td>
-      <td></td>
+      <td class="center">${a.id}</td><td>${esc(a.keyword)}</td>
+      <td class="center">${scoreBadge(a.seo_score)}</td><td class="center">${scoreBadge(a.geo_score)}</td>
+      <td class="center">${badge(a.status)}</td>
+      <td class="center">${resultActions(a.id, a.wp_link)}</td>
     </tr>`).join('') || '<tr><td colspan="6" class="muted">Belum ada artikel</td></tr>';
 }
 
