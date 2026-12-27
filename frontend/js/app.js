@@ -44,6 +44,12 @@ function resultActions(articleId, wpLink) {
   </div>`;
 }
 
+function formatSchedule(value) {
+  return value
+    ? `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })} WIB`
+    : '-';
+}
+
 function tableSkeleton(columns, rows = 5) {
   return Array.from({ length: rows }, () => `
     <tr class="skeleton-row">
@@ -170,7 +176,7 @@ $('#sidebar-toggle').addEventListener('click', () => {
 const loaders = {
   dashboard: async () => {
     kpiSkeleton();
-    $('#job-rows').innerHTML = tableSkeleton(5, 5);
+    $('#job-rows').innerHTML = tableSkeleton(6, 5);
     try {
       await api('/cron/process-scheduled', { method: 'POST', body: {} });
     } catch (err) {
@@ -194,21 +200,19 @@ const loaders = {
       : jobs.filter(j => (statusLabel[j.status]?.[1] || j.status) === activeFilter);
     $('#job-rows').innerHTML = visibleJobs.map(j => {
       const [cls, label] = statusLabel[j.status] || ['neutral', j.status];
-      const schedule = j.scheduled_at
-        ? new Date(j.scheduled_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })
-        : '-';
       const previewId = j.generated_article_id || j.published_article_id;
       const result = previewId
         ? resultActions(previewId, j.article_wp_link)
         : esc(j.error || '-');
       return `<tr>
+        <td>${previewId || '-'}</td>
         <td>${esc(j.keyword)}</td>
         <td>${esc(j.website_name || '-')}</td>
-        <td>${esc(schedule)} WIB</td>
-        <td class="center"><span class="badge ${cls}">${label}</span></td>
-        <td class="center">${result}</td>
+        <td>${esc(formatSchedule(j.scheduled_at))}</td>
+        <td><span class="badge ${cls}">${label}</span></td>
+        <td>${result}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="5" class="empty-row">Tidak ada keyword pada filter ini</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="empty-row">Tidak ada keyword pada filter ini</td></tr>';
   },
   websites: loadWebsites,
   generate: loadWebsiteOptions,
@@ -230,14 +234,14 @@ async function loadWebsites() {
   $('#website-rows').innerHTML = rows.map(w => `
     <tr>
       <td>${esc(w.name)}</td><td>${esc(w.url)}</td><td>${esc(w.username)}</td>
-      <td class="center">${w.last_status === 'connected' ? '<span class="badge ok">Connected</span>' : w.last_status === 'failed' ? '<span class="badge bad">Failed</span>' : '<span class="badge neutral">Belum dites</span>'}</td>
-      <td class="center">
+      <td>${w.last_status === 'connected' ? '<span class="badge ok">Connected</span>' : w.last_status === 'failed' ? '<span class="badge bad">Failed</span>' : '<span class="badge neutral">Belum dites</span>'}</td>
+      <td>
         <div class="row-actions">
           <button class="btn small" data-test="${w.id}">Test</button>
           <button class="btn small" data-del="${w.id}">Hapus</button>
         </div>
       </td>
-    </tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada website</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" class="empty-row">Belum ada website</td></tr>';
 }
 
 $('#website-form').addEventListener('submit', async (e) => {
@@ -328,15 +332,16 @@ function renderPreview(a) {
 
 // ---------- Articles ----------
 async function loadArticles() {
-  $('#article-rows').innerHTML = tableSkeleton(6, 5);
+  $('#article-rows').innerHTML = tableSkeleton(8, 5);
   const rows = await api('/articles');
   $('#article-rows').innerHTML = rows.map(a => `
     <tr>
-      <td class="center">${a.id}</td><td>${esc(a.keyword)}</td>
-      <td class="center">${scoreBadge(a.seo_score)}</td><td class="center">${scoreBadge(a.geo_score)}</td>
-      <td class="center">${badge(a.status)}</td>
-      <td class="center">${resultActions(a.id, a.wp_link)}</td>
-    </tr>`).join('') || '<tr><td colspan="6" class="muted">Belum ada artikel</td></tr>';
+      <td>${a.id}</td><td>${esc(a.keyword)}</td>
+      <td>${esc(a.website_name || '-')}</td><td>${esc(formatSchedule(a.scheduled_at))}</td>
+      <td>${scoreBadge(a.seo_score)}</td><td>${scoreBadge(a.geo_score)}</td>
+      <td>${badge(a.status)}</td>
+      <td>${resultActions(a.id, a.wp_link)}</td>
+    </tr>`).join('') || '<tr><td colspan="8" class="empty-row">Belum ada artikel</td></tr>';
 }
 
 // ---------- Startup ----------

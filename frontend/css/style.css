@@ -330,7 +330,9 @@ main {
   min-height: 92px;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
+  text-align: center;
   padding: 18px 22px;
   border-right: 1px solid var(--line);
 }
@@ -391,10 +393,8 @@ main {
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { padding: 12px 18px; border-bottom: 1px solid var(--line-soft); }
-th { text-align: center; }
-td { text-align: left; }
-td.center { text-align: center; }
+th, td { padding: 12px 18px; text-align: center; vertical-align: middle; border-bottom: 1px solid var(--line-soft); }
+#tab-articles td:nth-child(2) { min-width: 120px; }
 .row-actions { display: inline-flex; gap: 6px; justify-content: center; }
 .row-actions .btn { white-space: nowrap; }
 th {
@@ -419,7 +419,7 @@ tbody tr:last-child td { border-bottom: 0; }
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.25s ease-in-out infinite;
 }
-.skeleton-line { width: 78%; height: 12px; }
+.skeleton-line { width: 78%; height: 12px; margin: 0 auto; }
 .skeleton-row td:nth-child(2n) .skeleton-line { width: 58%; }
 .skeleton-row td:last-child .skeleton-line { width: 46%; }
 .skeleton-number { width: 48px; height: 26px; margin: 0 auto 2px; }
@@ -624,7 +624,7 @@ label small, .muted { color: var(--muted); }
   .page-head { align-items: start; flex-direction: column; gap: 6px; }
   .page-head h1 { font-size: 24px; }
   .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .kpi { min-height: 78px; padding: 14px 10px; text-align: center; }
+  .kpi { min-height: 78px; padding: 14px 10px; }
   .kpi span { font-size: 22px; }
   .panel-head { padding: 12px 14px; }
   th, td { padding: 10px 12px; }
