@@ -6,6 +6,7 @@ node_modules/
 
 # local data and tool folders
 data/
+laporan/
 supabase/.temp/
 .vercel
 
