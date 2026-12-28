@@ -5,16 +5,25 @@ const { generateArticle } = require('../services/geminiService');
 const { testConnection, createDraft, getPost, syncYoast, isMissingPost } = require('../services/wordpressService');
 const { checkArticle } = require('../services/seoGeoEngine');
 const { requireUser, readUser } = require('../middleware/auth');
+const quota = require('../quota');
+const credentials = require('../credentials');
 
 const router = express.Router();
 
 const requireAuth = requireUser;
+
+function isUniqueViolation(err) {
+  return err?.code === '23505' || err?.code === 'ERR_SQLITE_ERROR' && /UNIQUE constraint/i.test(err.message || '');
+}
 
 function handle(fn) {
   return async (req, res) => {
     try {
       await fn(req, res);
     } catch (err) {
+      if (isUniqueViolation(err)) {
+        return res.status(409).json({ error: 'Data dengan nilai unik tersebut sudah ada' });
+      }
       const status = err.status || 500;
       if (status >= 500) console.error(err);
       res.status(status).json({ error: status >= 500 ? 'Terjadi kesalahan pada server' : err.message });
@@ -22,8 +31,37 @@ function handle(fn) {
   };
 }
 
-function wait(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function normalizeUrl(value) {
+  return String(value || '').trim().replace(/\/+$/, '');
+}
+
+function pageParams(req, defaultLimit = 100, maxLimit = 200) {
+  const limit = Math.min(Math.max(Number(req.query.limit) || defaultLimit, 1), maxLimit);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  return { limit, offset };
+}
+
+function rateGuard(kind) {
+  return (req, res, next) => {
+    const result = quota.rateLimit(kind, req.userId);
+    if (!result.ok) {
+      res.setHeader('Retry-After', String(result.retryAfter));
+      return res.status(429).json({ error: `Terlalu banyak permintaan. Coba lagi dalam ${result.retryAfter} detik.` });
+    }
+    next();
+  };
+}
+
+async function quotaGuard(req, res, next) {
+  const state = await quota.checkQuota(req.userId);
+  if (!state.allowed) {
+    return res.status(429).json({
+      error: `Kuota generate harian habis (${state.used}/${state.limit}). Coba lagi besok.`,
+      quota: state,
+    });
+  }
+  req.quota = state;
+  next();
 }
 
 function validateGeneratedArticle(article) {
@@ -104,10 +142,11 @@ async function generateAndSave({ keyword, audience, location, websiteId, contact
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'generated')`,
     [userId, websiteId || null, kw, article.title, article.meta_title, article.meta_description,
       article.slug, article.content_html, report.seoScore, report.geoScore, JSON.stringify(report)]);
+  await quota.recordUsage(userId, { kind: 'generate', articleId: info.lastInsertRowid });
   return await getArticle(info.lastInsertRowid, userId);
 }
 
-const POSTS_PER_DAY_LIMIT = 3;
+const POSTS_PER_DAY_LIMIT = quota.DEFAULT_POSTS_PER_DAY;
 
 function randomPostGapHours() {
   return [2, 3, 4][crypto.randomInt(3)];
@@ -122,7 +161,7 @@ function wibDateKey(isoOrDate) {
   return new Date(d.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-async function nextAvailableSlot(websiteId, userId) {
+async function nextAvailableSlot(websiteId, userId, postsPerDay = POSTS_PER_DAY_LIMIT) {
   const lastRow = await db.get(
     "SELECT scheduled_at FROM article_jobs WHERE website_id=? AND owner_id=? AND status IN ('queued','processing') ORDER BY scheduled_at DESC LIMIT 1",
     [websiteId, userId]
@@ -146,7 +185,7 @@ async function nextAvailableSlot(websiteId, userId) {
       [websiteId, userId]
     );
     const dayCount = jobsOnDay.filter(row => wibDateKey(row.scheduled_at) === dateKey).length;
-    if (dayCount < POSTS_PER_DAY_LIMIT) {
+    if (dayCount < postsPerDay) {
       return { slot: candidate.toISOString(), date: dateKey };
     }
     candidate = clampToPublishingHours(
@@ -195,7 +234,45 @@ router.get('/dashboard', requireAuth, handle(async (req, res) => {
     published: await count('articles', " AND status = 'published'"),
     scheduled: await count('article_jobs', " AND status = 'queued'"),
     failed: await count('articles', " AND status = 'failed'"),
+    quota: await quota.checkQuota(req.userId),
   });
+}));
+
+router.get('/settings', requireAuth, handle(async (req, res) => {
+  res.json(await quota.getSettings(req.userId));
+}));
+
+router.put('/settings', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const current = await quota.getSettings(req.userId);
+  const b = req.body || {};
+  const clampInt = (value, fallback, min, max) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(Math.max(Math.trunc(n), min), max);
+  };
+  const next = {
+    audience: b.audience === undefined ? current.audience : String(b.audience || '').trim() || null,
+    location: b.location === undefined ? current.location : String(b.location || '').trim() || null,
+    timezone: b.timezone === undefined ? current.timezone : String(b.timezone || '').trim() || 'Asia/Jakarta',
+    posts_per_day: clampInt(b.posts_per_day, current.posts_per_day, 1, 20),
+    daily_generate_limit: clampInt(b.daily_generate_limit, current.daily_generate_limit, 1, 200),
+    contact_name: b.contact_name === undefined ? current.contact_name : String(b.contact_name || '').trim() || null,
+    contact_phone: b.contact_phone === undefined ? current.contact_phone : String(b.contact_phone || '').trim() || null,
+  };
+  const existing = await db.get('SELECT owner_id FROM user_settings WHERE owner_id = ?', [req.userId]);
+  if (existing) {
+    await db.run(`UPDATE user_settings SET audience=?, location=?, timezone=?, posts_per_day=?,
+      daily_generate_limit=?, contact_name=?, contact_phone=?, updated_at=? WHERE owner_id=?`,
+      [next.audience, next.location, next.timezone, next.posts_per_day, next.daily_generate_limit,
+        next.contact_name, next.contact_phone, nowIso(), req.userId]);
+  } else {
+    await db.run(`INSERT INTO user_settings
+      (owner_id, audience, location, timezone, posts_per_day, daily_generate_limit, contact_name, contact_phone, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.userId, next.audience, next.location, next.timezone, next.posts_per_day, next.daily_generate_limit,
+        next.contact_name, next.contact_phone, nowIso(), nowIso()]);
+  }
+  res.json(await quota.getSettings(req.userId));
 }));
 
 router.get('/websites', requireAuth, handle(async (req, res) => {
@@ -211,8 +288,13 @@ router.post('/websites', requireAuth, handle(async (req, res) => {
   if (!/^https?:\/\//i.test(url)) {
     return res.status(400).json({ error: 'URL harus diawali http:// atau https://' });
   }
+  const cleanUrl = normalizeUrl(url);
+  const existing = await db.get('SELECT id FROM websites WHERE owner_id = ? AND url = ?', [req.userId, cleanUrl]);
+  if (existing) {
+    return res.status(409).json({ error: 'Website dengan URL tersebut sudah terdaftar' });
+  }
   const info = await db.run('INSERT INTO websites (owner_id, name, url, username, app_password) VALUES (?, ?, ?, ?, ?)',
-    [req.userId, name, url, username, app_password]);
+    [req.userId, name, cleanUrl, username, credentials.encrypt(app_password)]);
   res.status(201).json({ id: info.lastInsertRowid });
 }));
 
@@ -231,16 +313,24 @@ router.delete('/websites/:id', requireAuth, handle(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/articles/generate', requireAuth, handle(async (req, res) => {
+router.post('/articles/generate', requireAuth, rateGuard('generate'), quotaGuard, handle(async (req, res) => {
   const { keyword, audience, location, website_id, contact_name, contact_phone } = req.body || {};
   if (!keyword || !String(keyword).trim()) {
     return res.status(400).json({ error: 'Keyword wajib diisi' });
   }
-  const article = await generateAndSave({ keyword, audience, location, websiteId: website_id, contactName: contact_name, contactPhone: contact_phone }, req.userId);
+  const settings = await quota.getSettings(req.userId);
+  const article = await generateAndSave({
+    keyword,
+    audience: audience || settings.audience,
+    location: location || settings.location,
+    websiteId: website_id,
+    contactName: contact_name || settings.contact_name,
+    contactPhone: contact_phone || settings.contact_phone,
+  }, req.userId);
   res.status(201).json(article);
 }));
 
-router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
+router.post('/articles/generate-bulk', requireAuth, rateGuard('bulk'), quotaGuard, handle(async (req, res) => {
   const { keywords, audience, location, website_id, mode = 'scheduled', date, times, contact_name, contact_phone } = req.body || {};
   const list = String(keywords || '')
     .split(/\r?\n|,/)
@@ -249,6 +339,16 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
     .filter((k, i, arr) => arr.findIndex(v => v.toLowerCase().replace(/\s+/g, ' ') === k.toLowerCase().replace(/\s+/g, ' ')) === i);
   if (!list.length) return res.status(400).json({ error: 'Masukkan minimal satu kata kunci' });
   if (!website_id) return res.status(400).json({ error: 'Pilih website tujuan' });
+  if (list.length > quota.BULK_MAX_KEYWORDS) {
+    return res.status(400).json({ error: `Maksimal ${quota.BULK_MAX_KEYWORDS} kata kunci per permintaan` });
+  }
+  const remaining = req.quota.remaining;
+  if (list.length > remaining) {
+    return res.status(429).json({
+      error: `Sisa kuota hari ini ${remaining} artikel, sedangkan Anda meminta ${list.length}.`,
+      quota: req.quota,
+    });
+  }
 
   const normalized = k => k.toLowerCase().replace(/\s+/g, ' ').trim();
   const knownArticles = await db.all('SELECT keyword FROM articles WHERE website_id=? AND owner_id=?', [website_id, req.userId]);
@@ -264,15 +364,23 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
   const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [website_id, req.userId]);
   if (!site) return res.status(404).json({ error: 'Website tidak ditemukan' });
 
+  const settings = await quota.getSettings(req.userId);
   const jobs = [];
 
   for (const keyword of list) {
-    const next = await nextAvailableSlot(website_id, req.userId);
+    const next = await nextAvailableSlot(website_id, req.userId, settings.posts_per_day);
     const iso = next.slot;
 
     let article;
     try {
-      article = await generateAndSave({ keyword, audience, location, websiteId: website_id, contactName: contact_name, contactPhone: contact_phone }, req.userId);
+      article = await generateAndSave({
+        keyword,
+        audience: audience || settings.audience,
+        location: location || settings.location,
+        websiteId: website_id,
+        contactName: contact_name || settings.contact_name,
+        contactPhone: contact_phone || settings.contact_phone,
+      }, req.userId);
       validateGeneratedArticle(article);
     } catch (err) {
       // Generate gagal (mis. AI high demand): jangan simpan job/artikel gagal ke Supabase.
@@ -283,7 +391,7 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
     const info = await db.run(`INSERT INTO article_jobs
       (owner_id, website_id, keyword, audience, location, scheduled_at, status, generated_article_id)
       VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)`,
-      [req.userId, website_id, keyword, audience || null, location || null, iso, article.id]);
+      [req.userId, website_id, keyword, audience || settings.audience, location || settings.location, iso, article.id]);
     jobs.push({ id: info.lastInsertRowid, keyword, scheduled_at: iso, status: 'queued', article_id: article.id });
   }
 
@@ -334,7 +442,6 @@ router.post('/cron/process-scheduled', handle(async (req, res) => {
       validateGeneratedArticle(article);
       const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [job.website_id, job.owner_id]);
       if (!site) throw new Error('Website tujuan tidak ditemukan');
-      await wait(10 * 1000);
       const result = await createDraft(site, article, 'publish');
       if (!result.ok) throw new Error(result.message);
 
@@ -361,6 +468,7 @@ router.post('/cron/process-scheduled', handle(async (req, res) => {
 
 router.get('/articles', requireAuth, handle(async (req, res) => {
   await syncMissingWordPressArticles(req.userId);
+  const { limit, offset } = pageParams(req);
   const rows = await db.all(`SELECT a.id, a.keyword, a.title, a.seo_score, a.geo_score, a.status, a.wp_link, a.created_at,
     w.name AS website_name,
     (SELECT j.scheduled_at FROM article_jobs j
@@ -369,12 +477,13 @@ router.get('/articles', requireAuth, handle(async (req, res) => {
     FROM articles a
     LEFT JOIN websites w ON w.id = a.website_id
     WHERE a.owner_id = ?
-    ORDER BY a.id ASC LIMIT 100`, [req.userId]);
+    ORDER BY a.id DESC LIMIT ? OFFSET ?`, [req.userId, limit, offset]);
   res.json(rows);
 }));
 
 router.get('/jobs', requireAuth, handle(async (req, res) => {
   await syncMissingWordPressArticles(req.userId);
+  const { limit, offset } = pageParams(req);
   const rows = await db.all(`SELECT j.id, j.website_id, w.name AS website_name,
     j.keyword, j.scheduled_at, j.status, j.generated_article_id, j.published_article_id, j.published_at, j.error, j.created_at
     ,a.title AS article_title, a.meta_description AS article_meta_description,
@@ -384,7 +493,7 @@ router.get('/jobs', requireAuth, handle(async (req, res) => {
     LEFT JOIN websites w ON w.id = j.website_id
     LEFT JOIN articles a ON a.id = COALESCE(j.generated_article_id, j.published_article_id)
     WHERE j.owner_id = ?
-    ORDER BY j.id ASC`, [req.userId]);
+    ORDER BY j.id DESC LIMIT ? OFFSET ?`, [req.userId, limit, offset]);
   res.json(rows);
 }));
 
@@ -414,6 +523,14 @@ router.put('/articles/:id', requireAuth, handle(async (req, res) => {
     [next.title, next.meta_title, next.meta_description, next.slug, next.content_html,
       report.seoScore, report.geoScore, JSON.stringify(report), nowIso(), row.id, req.userId]);
   res.json(await getArticle(row.id, req.userId));
+}));
+
+router.delete('/articles/:id', requireAuth, handle(async (req, res) => {
+  const row = await getArticle(req.params.id, req.userId);
+  if (!row) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
+  const removed = await deleteArticleAndLinkedJobs(row.id, req.userId);
+  if (!removed) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
+  res.json({ ok: true });
 }));
 
 router.post('/articles/:id/draft', requireAuth, handle(async (req, res) => {

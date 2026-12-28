@@ -29,6 +29,7 @@ function resultActions(articleId, wpLink) {
   return `<div class="row-actions">
     <button class="btn small" data-view-article="${articleId}">Lihat artikel</button>
     ${wpLink ? `<a class="btn small" href="${esc(wpLink)}" target="_blank" rel="noopener">Buka WordPress</a>` : ''}
+    <button class="btn small danger" data-delete-article="${articleId}">Hapus</button>
   </div>`;
 }
 
@@ -195,6 +196,21 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
+  const deleteId = e.target.dataset?.deleteArticle;
+  if (deleteId) {
+    if (!confirm('Hapus artikel ini dari sistem? Artikel di WordPress tidak ikut terhapus.')) return;
+    e.target.disabled = true;
+    try {
+      await api(`/articles/${deleteId}`, { method: 'DELETE' });
+      toast('Artikel dihapus');
+      loaders.articles().catch(() => {});
+      loaders.dashboard().catch(() => {});
+    } catch (err) {
+      toast(err.message);
+      e.target.disabled = false;
+    }
+    return;
+  }
   const articleId = e.target.dataset?.viewArticle;
   if (!articleId) return;
   try {
@@ -235,7 +251,7 @@ document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', (
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b === btn));
   document.querySelectorAll('main .panel').forEach(p => p.classList.add('hidden'));
   const tab = btn.dataset.tab;
-  const labels = { dashboard: 'Dashboard', websites: 'Website', generate: 'Generate Artikel', articles: 'Artikel' };
+  const labels = { dashboard: 'Dashboard', websites: 'Website', generate: 'Generate Artikel', articles: 'Artikel', settings: 'Pengaturan' };
   $('#topbar-section').textContent = labels[tab] || 'Dashboard';
   $('#tab-' + tab).classList.remove('hidden');
   loaders[tab]?.();
@@ -300,6 +316,12 @@ const loaders = {
     $('#stat-websites').textContent = d.websites;
     $('#stat-articles').textContent = d.published;
     $('#stat-scheduled').textContent = d.scheduled;
+    if (d.quota) {
+      $('#stat-quota').textContent = `${d.quota.used}/${d.quota.limit}`;
+      $('#stat-quota').title = d.quota.allowed
+        ? `Sisa ${d.quota.remaining} generate hari ini`
+        : 'Kuota generate hari ini habis';
+    }
     const jobs = await api('/jobs');
     const statusLabel = {
       queued: ['pending', 'Menunggu'],
@@ -331,6 +353,7 @@ const loaders = {
   websites: loadWebsites,
   generate: loadWebsiteOptions,
   articles: loadArticles,
+  settings: loadSettings,
 };
 
 document.querySelectorAll('.filter-btn').forEach(button => {
@@ -419,11 +442,53 @@ $('#generate-form').addEventListener('submit', async (e) => {
       },
     });
     const jobs = r.jobs || [];
-    $('#generate-msg').textContent = `${jobs.length} keyword masuk antrian posting. Gap acak 2–4 jam, maksimal 3 artikel/hari.`;
+    const failed = jobs.filter(j => j.status === 'failed').length;
+    $('#generate-msg').textContent = failed
+      ? `${jobs.length - failed} keyword masuk antrian, ${failed} gagal digenerate.`
+      : `${jobs.length} keyword masuk antrian posting.`;
     await loaders.dashboard();
     loadArticles();
   } catch (err) {
     $('#generate-msg').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- Settings ----------
+async function loadSettings() {
+  const s = await api('/settings');
+  const form = $('#settings-form');
+  ['audience', 'location', 'contact_name', 'contact_phone', 'posts_per_day', 'daily_generate_limit']
+    .forEach(key => {
+      const field = form.elements[key];
+      if (field) field.value = s[key] ?? '';
+    });
+  $('#settings-msg').textContent = '';
+}
+
+$('#settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type=submit]');
+  const f = Object.fromEntries(new FormData(e.target));
+  btn.disabled = true;
+  $('#settings-msg').textContent = 'Menyimpan...';
+  try {
+    await api('/settings', {
+      method: 'PUT',
+      body: {
+        audience: f.audience,
+        location: f.location,
+        contact_name: f.contact_name,
+        contact_phone: f.contact_phone,
+        posts_per_day: Number(f.posts_per_day),
+        daily_generate_limit: Number(f.daily_generate_limit),
+      },
+    });
+    $('#settings-msg').textContent = 'Pengaturan tersimpan.';
+    toast('Pengaturan tersimpan');
+  } catch (err) {
+    $('#settings-msg').textContent = err.message;
   } finally {
     btn.disabled = false;
   }

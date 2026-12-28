@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Artikelin</title>
-  <link rel="stylesheet" href="/css/style.css?v=5">
+  <link rel="stylesheet" href="/css/style.css?v=7">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Lewati ke konten</a>
@@ -92,6 +92,12 @@
           </svg>
           <span class="tab-label">Artikel</span>
         </button>
+        <button class="tab" data-tab="settings" aria-label="Pengaturan" title="Pengaturan">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="tab-label">Pengaturan</span>
+        </button>
       </nav>
       <button id="logout-btn" class="btn ghost sidebar-logout" aria-label="Keluar" title="Keluar">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -138,6 +144,7 @@
           <div class="kpi"><span id="stat-websites">0</span><small>Website</small></div>
           <div class="kpi"><span id="stat-articles">0</span><small>Terpublish</small></div>
           <div class="kpi"><span id="stat-scheduled">0</span><small>Menunggu</small></div>
+          <div class="kpi"><span id="stat-quota">-</span><small>Kuota hari ini</small></div>
         </div>
         <div class="panel-card jobs-panel">
           <div class="panel-head">
@@ -194,7 +201,7 @@
           <h2>Generate & Publish Otomatis</h2>
           <label>Keyword (satu unik per baris)
             <textarea name="keywords" rows="6" placeholder="satu kata kunci per baris&#10;contoh: jasa seo jakarta&#10;website murah jakarta" required></textarea>
-            <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2â€“4 jam pada jam 06.00â€“23.00 WIB; maksimal 3 artikel/hari.</small>
+            <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2–4 jam pada jam 06.00–23.00 WIB; batas artikel per hari mengikuti Pengaturan.</small>
           </label>
           <label>Nama (untuk meta description)
             <input name="contact_name" placeholder="Contoh: Budi">
@@ -207,8 +214,6 @@
             <select name="website_id" id="generate-website"></select>
           </label>
           <input type="hidden" name="mode" value="scheduled">
-          <input type="hidden" name="audience" value="pemilik bisnis dan pemasar">
-          <input type="hidden" name="location" value="Indonesia">
           <input type="hidden" name="times" value="">
           <button type="submit" class="btn primary">Proses Keyword</button>
           <p id="generate-msg" class="muted"></p>
@@ -231,6 +236,37 @@
           </div>
         </div>
       </section>
+      <section id="tab-settings" class="panel hidden">
+        <div class="page-head">
+          <h1>Pengaturan</h1>
+          <p class="muted">Preferensi ini dipakai saat generate artikel dan menyusun jadwal publish.</p>
+        </div>
+        <form id="settings-form" class="card form-grid">
+          <h2>Preferensi Konten</h2>
+          <label>Audiens
+            <input name="audience" placeholder="Contoh: pemilik bisnis dan pemasar">
+            <small>Dipakai sebagai konteks audiens pada prompt Gemini.</small>
+          </label>
+          <label>Lokasi
+            <input name="location" placeholder="Contoh: Jakarta">
+          </label>
+          <label>Nama kontak (untuk meta description)
+            <input name="contact_name" placeholder="Contoh: Budi">
+          </label>
+          <label>Nomor HP kontak
+            <input name="contact_phone" placeholder="Contoh: 0812-3456-7890">
+          </label>
+          <label>Maksimal artikel per hari per website
+            <input name="posts_per_day" type="number" min="1" max="20" step="1">
+          </label>
+          <label>Kuota generate per hari
+            <input name="daily_generate_limit" type="number" min="1" max="200" step="1">
+            <small>Batas jumlah artikel yang boleh digenerate per hari untuk akun ini.</small>
+          </label>
+          <button type="submit" class="btn primary">Simpan Pengaturan</button>
+          <p id="settings-msg" class="muted"></p>
+        </form>
+      </section>
     </main>
     </div>
 
@@ -239,7 +275,7 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/js/app.js?v=5"></script>
+  <script src="/js/app.js?v=7"></script>
 </body>
 </html>
 

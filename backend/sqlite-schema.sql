@@ -53,3 +53,27 @@ CREATE TABLE IF NOT EXISTS article_jobs (
 );
 CREATE INDEX IF NOT EXISTS article_jobs_owner_idx ON article_jobs (owner_id);
 CREATE INDEX IF NOT EXISTS article_jobs_due_idx ON article_jobs (status, scheduled_at);
+
+CREATE TABLE IF NOT EXISTS usage_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  article_id INTEGER,
+  tokens_in INTEGER,
+  tokens_out INTEGER,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS usage_events_owner_day_idx ON usage_events (owner_id, kind, created_at);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+  owner_id TEXT PRIMARY KEY,
+  audience TEXT,
+  location TEXT,
+  timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',
+  posts_per_day INTEGER NOT NULL DEFAULT 3,
+  daily_generate_limit INTEGER NOT NULL DEFAULT 10,
+  contact_name TEXT,
+  contact_phone TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
+);

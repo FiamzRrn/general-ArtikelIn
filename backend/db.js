@@ -44,15 +44,21 @@ if (process.env.DATABASE_URL) {
   const sqlite = new DatabaseSync(path.join(dataDir, 'studio.db'));
   sqlite.exec('PRAGMA foreign_keys = ON;');
 
-  // Database lokal lama belum punya owner_id, padahal skema mendefinisikan index
-  // yang memakainya. Tambahkan kolom dulu sebelum skema dijalankan.
+  // Database lokal lama bisa tertinggal beberapa kolom (mis. generated_article_id)
+  // padahal kode & skema sudah memakainya. Samakan kolom dulu sebelum skema jalan.
   const tableExists = (table) =>
     Boolean(sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(table));
   const hasColumn = (table, column) =>
     sqlite.prepare(`PRAGMA table_info(${table})`).all().some(row => row.name === column);
-  for (const table of ['websites', 'articles', 'article_jobs']) {
-    if (tableExists(table) && !hasColumn(table, 'owner_id')) {
-      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN owner_id TEXT`);
+  const EXPECTED_COLUMNS = {
+    websites: { owner_id: 'TEXT', last_status: 'TEXT' },
+    articles: { owner_id: 'TEXT', meta_title: 'TEXT', meta_description: 'TEXT', seo_report: 'TEXT', wp_post_id: 'INTEGER', wp_link: 'TEXT', error: 'TEXT' },
+    article_jobs: { owner_id: 'TEXT', audience: 'TEXT', location: 'TEXT', generated_article_id: 'INTEGER', published_article_id: 'INTEGER', published_at: 'TEXT', error: 'TEXT' },
+  };
+  for (const [table, columns] of Object.entries(EXPECTED_COLUMNS)) {
+    if (!tableExists(table)) continue;
+    for (const [column, type] of Object.entries(columns)) {
+      if (!hasColumn(table, column)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     }
   }
 

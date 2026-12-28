@@ -1,5 +1,7 @@
 // Semua request WordPress memakai Application Password (Basic Auth) dari backend.
 // Header Authorization dibangun sekali tanpa spasi tambahan.
+const credentials = require('../credentials');
+
 function authHeader(username, appPassword) {
   const cleanUser = String(username || '').trim();
   const cleanPassword = String(appPassword || '').replace(/\s+/g, '');
@@ -21,7 +23,7 @@ async function wpFetch(site, endpoint, options = {}) {
   const headers = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
-    Authorization: authHeader(site.username, site.app_password),
+    Authorization: authHeader(site.username, credentials.decrypt(site.app_password)),
     'User-Agent': 'SEO-GEO-Studio/1.0',
     ...(options.headers || {}),
   };

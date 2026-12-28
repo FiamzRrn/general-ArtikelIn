@@ -544,6 +544,8 @@ tbody tr:last-child td { border-bottom: 0; }
 a.btn { text-decoration: none; }
 .btn.ghost { border-color: var(--line); background: transparent; color: var(--ink); }
 .btn.small { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.btn.danger { border-color: var(--danger-line, #e5b4b4); color: var(--danger-ink, #b42318); background: transparent; }
+.btn.danger:hover:not(:disabled) { background: var(--danger-bg, #fdf2f2); }
 .btn:disabled { cursor: wait; opacity: .55; }
 
 .form-grid { display: grid; gap: 14px; }
