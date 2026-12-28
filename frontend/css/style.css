@@ -44,9 +44,9 @@
 
   --logout-bg: #e8ebf5;
   --logout-ink: #2a3142;
-  --logout-hover-bg: #ffffff;
+  --logout-hover-bg: #ff0000;
   --logout-hover-ink: #2a3142;
-  --logout-hover-line: #b8c4e0;
+  --logout-hover-line: #ff0000;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -98,7 +98,7 @@
   --logout-bg: #272c3a;
   --logout-ink: #e4e7f2;
   --logout-hover-bg: #3a4258;
-  --logout-hover-ink: #ffffff;
+  --logout-hover-ink: #ff6767;
   --logout-hover-line: #546080;
 
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
