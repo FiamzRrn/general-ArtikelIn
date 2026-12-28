@@ -41,8 +41,8 @@ Tanpa `DATABASE_URL`, aplikasi memakai SQLite lokal di `data/studio.db` (cukup u
 
 1. Buat project di [supabase.com](https://supabase.com).
 2. Jalankan migrasi di `supabase/migrations/` (lewat `supabase db push` atau SQL Editor, urut dari nama file terlama).
-3. Salin dari **Project Settings > API**: `URL` → `SUPABASE_URL`, `anon public` → `SUPABASE_ANON_KEY`.
-4. Salin dari **Project Settings > Database > Connection string**: `DATABASE_URL`.
+3. Salin dari **Project Settings > API** (URL) dan **Project Settings > API Keys > Publishable key**: `URL` → `SUPABASE_URL`, `sb_publishable_...` → `SUPABASE_ANON_KEY`.
+4. Salin dari tombol **Connect** di dashboard > **Transaction pooler** (port `6543`): `DATABASE_URL`.
 5. Di **Authentication > Providers > Email**, aktifkan konfirmasi email untuk pendaftaran terbuka.
 6. Di **Authentication > URL Configuration**, isi `Site URL` dengan domain aplikasi dan tambahkan `https://<domain>/reset-password.html` ke Redirect URLs.
 
@@ -51,9 +51,9 @@ Tanpa `DATABASE_URL`, aplikasi memakai SQLite lokal di `data/studio.db` (cukup u
 | Variabel | Wajib | Keterangan |
 | --- | --- | --- |
 | `SUPABASE_URL` | ya | URL project Supabase |
-| `SUPABASE_ANON_KEY` | ya | Anon key, aman dikirim ke browser |
-| `SUPABASE_SERVICE_ROLE_KEY` | tidak | Hanya untuk tugas admin di server; jangan pernah dikirim ke browser |
-| `DATABASE_URL` | produksi | Connection string Postgres. Kosong = SQLite lokal |
+| `SUPABASE_ANON_KEY` | ya | Publishable key (`sb_publishable_...`), aman dikirim ke browser |
+| `SUPABASE_SERVICE_ROLE_KEY` | tidak | Tidak dipakai kode saat ini; hanya placeholder untuk tugas admin di server |
+| `DATABASE_URL` | produksi | Connection string Postgres dari **Connect > Transaction pooler** (port `6543`). Kosong = SQLite lokal |
 | `GEMINI_API_KEY` | ya | Kunci Gemini |
 | `CREDENTIALS_KEY` | produksi | Kunci AES-256-GCM (hex 64 karakter) untuk enkripsi Application Password WordPress |
 | `CRON_SECRET` | ya | Rahasia endpoint `/api/cron/process-scheduled` |
