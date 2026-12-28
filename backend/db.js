@@ -15,6 +15,18 @@ if (process.env.DATABASE_URL) {
     return sql.replace(/\?/g, () => `$${++position}`);
   }
 
+  // Tabel seperti user_settings memakai primary key owner_id dan tidak punya
+  // kolom id, jadi RETURNING id akan gagal. Cache daftar tabel ber-`id` sekali.
+  let idTables = null;
+  function tablesWithId() {
+    if (!idTables) {
+      idTables = pool.query(
+        "SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'id'"
+      ).then(result => new Set(result.rows.map(row => row.table_name)));
+    }
+    return idTables;
+  }
+
   module.exports = {
     kind: 'postgres',
     pool,
@@ -28,9 +40,14 @@ if (process.env.DATABASE_URL) {
     },
     async run(sql, params = []) {
       const pgSql = toPostgres(sql);
-      const withReturn = /^\s*INSERT\b/i.test(pgSql) && !/\bRETURNING\b/i.test(pgSql)
-        ? `${pgSql} RETURNING id`
-        : pgSql;
+      const insert = /^\s*INSERT\b/i.test(pgSql);
+      const hasReturning = /\bRETURNING\b/i.test(pgSql);
+      let withReturn = pgSql;
+      if (insert && !hasReturning) {
+        const table = /\bINTO\s+([a-zA-Z_][\w.]*)/i.exec(pgSql)?.[1]?.replace(/^public\./, '');
+        const writable = table ? (await tablesWithId()).has(table) : false;
+        if (writable) withReturn = `${pgSql} RETURNING id`;
+      }
       const result = await pool.query(withReturn, params);
       return { changes: result.rowCount, lastInsertRowid: result.rows[0]?.id ?? null };
     },
