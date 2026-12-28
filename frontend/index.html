@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SEO & GEO Automation Studio</title>
+  <title>Artikelin</title>
   <link rel="stylesheet" href="/css/style.css?v=4">
 </head>
 <body>
@@ -27,8 +27,8 @@
     </button>
     <form id="login-form" class="card login-card">
       <div class="login-header">
-        <h1>SEO &amp; GEO Studio</h1>
-        <p class="muted login-subtitle">AI-Powered Content Intelligence &amp; WordPress Draft</p>
+        <h1>Artikelin</h1>
+        <p class="muted login-subtitle">AI-Powered Content Intelligence for Wordpress Articles</p>
       </div>
       <label>Email <input type="email" id="login-email" required></label>
       <label>Password <input type="password" id="login-password" required></label>
@@ -40,31 +40,54 @@
   <section id="app-view" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">S</span>
-        <div>
-          <strong>SEO &amp; GEO Studio</strong>
-          <small>Content operations</small>
+        <span class="brand-mark sidebar-peek-trigger" id="sidebar-peek-trigger" aria-hidden="true" title="Artikelin">S</span>
+        <div class="brand-copy">
+          <strong>Artikelin</strong>
         </div>
+        <button class="icon-button sidebar-toggle" type="button" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Sembunyikan sidebar" title="Sembunyikan sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
       </div>
-      <p class="nav-label">Menu</p>
-      <nav class="tabs">
-        <button class="tab active" data-tab="dashboard">Dashboard</button>
-        <button class="tab" data-tab="websites">Website</button>
-        <button class="tab" data-tab="generate">Generate Artikel</button>
-        <button class="tab" data-tab="articles">Artikel</button>
+      <nav class="tabs" aria-label="Navigasi utama">
+        <button class="tab active" data-tab="dashboard" aria-label="Dashboard" title="Dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          </svg>
+          <span class="tab-label">Dashboard</span>
+        </button>
+        <button class="tab" data-tab="websites" aria-label="Website" title="Website">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 9h18M7 6.5h.01M10 6.5h.01"></path>
+          </svg>
+          <span class="tab-label">Website</span>
+        </button>
+        <button class="tab" data-tab="generate" aria-label="Generate Artikel" title="Generate Artikel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.64 5.64l2.12 2.12m8.48 8.48 2.12 2.12m0-12.72-2.12 2.12m-8.48 8.48-2.12 2.12"></path><circle cx="12" cy="12" r="4"></circle>
+          </svg>
+          <span class="tab-label">Generate Artikel</span>
+        </button>
+        <button class="tab" data-tab="articles" aria-label="Artikel" title="Artikel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"></path><path d="M14 3v5h5M8 13h8M8 17h8"></path>
+          </svg>
+          <span class="tab-label">Artikel</span>
+        </button>
       </nav>
-      <button id="logout-btn" class="btn ghost sidebar-logout">Keluar</button>
+      <button id="logout-btn" class="btn ghost sidebar-logout" aria-label="Keluar" title="Keluar">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 17l5-5-5-5M15 12H3"></path><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"></path>
+        </svg>
+        <span class="logout-label">Keluar</span>
+      </button>
     </aside>
 
     <div class="app-content">
       <header class="topbar">
         <div class="topbar-start">
-          <button class="icon-button sidebar-toggle" type="button" id="sidebar-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Sembunyikan sidebar" title="Sembunyikan sidebar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6"></polyline>
-            </svg>
-          </button>
-          <div class="breadcrumb"><strong>SEO Studio</strong><span>/</span><span id="topbar-section">Dashboard</span></div>
+          <div class="breadcrumb"><strong>Artikelin</strong><span>/</span><span id="topbar-section">Dashboard</span></div>
         </div>
         <div class="topbar-actions">
           <button class="icon-button theme-toggle" type="button" id="theme-toggle" aria-label="Aktifkan mode gelap" title="Ganti tema gelap/terang">
@@ -152,7 +175,7 @@
         </div>
         <form id="generate-form" class="card form-grid">
           <h2>Generate & Publish Otomatis</h2>
-          <label>Keyphrase (satu unik per baris)
+          <label>Keyword (satu unik per baris)
             <textarea name="keywords" rows="6" placeholder="satu kata kunci per baris&#10;contoh: jasa seo jakarta&#10;website murah jakarta" required></textarea>
             <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2–4 jam pada jam 06.00–23.00 WIB; maksimal 3 artikel/hari.</small>
           </label>
