@@ -1,12 +1,10 @@
-CREATE TABLE IF NOT EXISTS users (
-  id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
-  email TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- Referensi skema Postgres/Supabase. Sumber kebenaran ada di
+-- supabase/migrations/; file ini hanya rangkuman untuk dibaca manusia.
+-- Identitas user dikelola Supabase Auth (auth.users), tanpa tabel users sendiri.
 
 CREATE TABLE IF NOT EXISTS websites (
   id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   url TEXT NOT NULL,
   username TEXT NOT NULL,
@@ -14,9 +12,12 @@ CREATE TABLE IF NOT EXISTS websites (
   last_status TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE UNIQUE INDEX IF NOT EXISTS websites_owner_url_key ON websites (owner_id, url);
+CREATE INDEX IF NOT EXISTS websites_owner_idx ON websites (owner_id);
 
 CREATE TABLE IF NOT EXISTS articles (
   id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   website_id BIGINT REFERENCES websites(id) ON DELETE SET NULL,
   keyword TEXT NOT NULL,
   title TEXT,
@@ -34,9 +35,11 @@ CREATE TABLE IF NOT EXISTS articles (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS articles_owner_idx ON articles (owner_id);
 
 CREATE TABLE IF NOT EXISTS article_jobs (
   id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   website_id BIGINT REFERENCES websites(id) ON DELETE SET NULL,
   keyword TEXT NOT NULL,
   audience TEXT,
@@ -50,6 +53,5 @@ CREATE TABLE IF NOT EXISTS article_jobs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-ALTER TABLE article_jobs
-  ADD COLUMN IF NOT EXISTS generated_article_id BIGINT REFERENCES articles(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS article_jobs_owner_idx ON article_jobs (owner_id);
+CREATE INDEX IF NOT EXISTS article_jobs_due_idx ON article_jobs (status, scheduled_at);

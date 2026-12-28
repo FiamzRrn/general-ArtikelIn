@@ -32,7 +32,7 @@ if (process.env.DATABASE_URL) {
         ? `${pgSql} RETURNING id`
         : pgSql;
       const result = await pool.query(withReturn, params);
-      return { changes: result.rowCount, lastInsertRowid: result.rows[0]?.id };
+      return { changes: result.rowCount, lastInsertRowid: result.rows[0]?.id ?? null };
     },
   };
 } else {
@@ -43,6 +43,19 @@ if (process.env.DATABASE_URL) {
   fs.mkdirSync(dataDir, { recursive: true });
   const sqlite = new DatabaseSync(path.join(dataDir, 'studio.db'));
   sqlite.exec('PRAGMA foreign_keys = ON;');
+
+  // Database lokal lama belum punya owner_id, padahal skema mendefinisikan index
+  // yang memakainya. Tambahkan kolom dulu sebelum skema dijalankan.
+  const tableExists = (table) =>
+    Boolean(sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(table));
+  const hasColumn = (table, column) =>
+    sqlite.prepare(`PRAGMA table_info(${table})`).all().some(row => row.name === column);
+  for (const table of ['websites', 'articles', 'article_jobs']) {
+    if (tableExists(table) && !hasColumn(table, 'owner_id')) {
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN owner_id TEXT`);
+    }
+  }
+
   sqlite.exec(fs.existsSync(path.join(__dirname, 'sqlite-schema.sql'))
     ? fs.readFileSync(path.join(__dirname, 'sqlite-schema.sql'), 'utf8')
     : '');

@@ -1,18 +1,6 @@
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-async function api(path, options = {}) {
-  const res = await fetch('/api' + path, {
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
-  return data;
-}
-
 function toast(msg) {
   const el = document.createElement('div');
   el.className = 'toast';
@@ -64,20 +52,138 @@ function kpiSkeleton() {
   });
 }
 
-// ---------- Auth ----------
-$('#login-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  $('#login-error').textContent = '';
+// ---------- Auth (Supabase) ----------
+const SUPABASE_STORAGE_KEY = 'artikelin-supabase-session';
+
+let supabaseClient = null;
+let session = null;
+
+async function getSupabase() {
+  if (supabaseClient) return supabaseClient;
+  const config = await fetch('/api/realtime/config').then(r => r.json());
+  if (!config.url || !config.anonKey) throw new Error('Supabase belum dikonfigurasi di server');
+  supabaseClient = window.supabase.createClient(config.url, config.anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: SUPABASE_STORAGE_KEY },
+    realtime: { params: { eventsPerSecond: 5 } },
+  });
+  session = (await supabaseClient.auth.getSession()).data.session;
+  supabaseClient.auth.onAuthStateChange((_event, next) => { session = next; });
+  return supabaseClient;
+}
+
+async function accessToken() {
+  if (!session) return null;
+  const now = Math.floor(Date.now() / 1000);
+  if (session.expires_at && session.expires_at - now < 60) {
+    const { data } = await supabaseClient.auth.refreshSession();
+    session = data.session;
+  }
+  return session?.access_token || null;
+}
+
+async function api(path, options = {}) {
+  const token = await accessToken();
+  const res = await fetch('/api' + path, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+    ...options,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    // Token ditolak server: buang sesi lokal supaya pengguna kembali ke form masuk.
+    if (path !== '/auth/me') await signOut();
+    throw Object.assign(new Error(data.error || 'Sesi berakhir, silakan masuk lagi'), { status: 401 });
+  }
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
+  return data;
+}
+
+async function signOut() {
+  session = null;
+  try { await supabaseClient?.auth.signOut(); } catch {}
+  showView(false);
+}
+
+let authMode = 'login';
+
+function setAuthMode(mode) {
+  authMode = mode;
+  document.querySelectorAll('[data-auth-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.authTab === mode);
+  });
+  $('#auth-confirm-wrap').classList.toggle('hidden', mode !== 'register');
+  $('#auth-submit').textContent = mode === 'register' ? 'Daftar' : 'Masuk';
+  $('#auth-password').setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
+  $('#auth-error').textContent = '';
+}
+
+document.querySelectorAll('[data-auth-tab]').forEach(btn => {
+  btn.addEventListener('click', () => setAuthMode(btn.dataset.authTab));
+});
+
+$('#auth-forgot').addEventListener('click', async () => {
+  const email = $('#auth-email').value.trim();
+  $('#auth-error').textContent = '';
+  if (!email) {
+    $('#auth-error').textContent = 'Isi email dulu untuk mengirim tautan reset.';
+    return;
+  }
   try {
-    await api('/auth/login', { method: 'POST', body: { email: $('#login-email').value, password: $('#login-password').value } });
+    const client = await getSupabase();
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password.html`,
+    });
+    if (error) throw error;
+    toast('Tautan reset password sudah dikirim ke email Anda.');
+  } catch (err) {
+    $('#auth-error').textContent = err.message;
+  }
+});
+
+$('#auth-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#auth-error').textContent = '';
+  const email = $('#auth-email').value.trim();
+  const password = $('#auth-password').value;
+  const submit = $('#auth-submit');
+  submit.disabled = true;
+  try {
+    const client = await getSupabase();
+    if (authMode === 'register') {
+      if (password !== $('#auth-confirm').value) throw new Error('Konfirmasi password tidak sama');
+      const { data, error } = await client.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (error) throw error;
+      if (!data.session) {
+        setAuthMode('login');
+        $('#auth-error').textContent = 'Pendaftaran berhasil. Cek email untuk konfirmasi, lalu masuk.';
+        return;
+      }
+      session = data.session;
+    } else {
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      session = data.session;
+    }
     await enterApp();
   } catch (err) {
-    $('#login-error').textContent = err.message;
+    $('#auth-error').textContent = err.message === 'Invalid login credentials'
+      ? 'Email atau password salah.'
+      : err.message;
+  } finally {
+    submit.disabled = false;
   }
 });
 
 $('#logout-btn').addEventListener('click', async () => {
-  await api('/auth/logout', { method: 'POST' });
+  await signOut();
   showView(false);
 });
 
@@ -357,11 +463,8 @@ let realtimeChannel = null;
 let realtimeRefreshTimer = null;
 
 async function setupRealtime() {
-  if (realtimeChannel || !window.supabase) return;
-  const config = await api('/realtime/config');
-  const client = window.supabase.createClient(config.url, config.anonKey, {
-    realtime: { params: { eventsPerSecond: 5 } },
-  });
+  if (realtimeChannel) return;
+  const client = await getSupabase();
   const refresh = () => {
     clearTimeout(realtimeRefreshTimer);
     realtimeRefreshTimer = setTimeout(() => {
@@ -371,7 +474,7 @@ async function setupRealtime() {
       }
     }, 250);
   };
-  realtimeChannel = client.channel('seo-geo-jobs-live')
+  realtimeChannel = client.channel('artikelin-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'article_jobs' }, refresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'articles' }, refresh)
     .subscribe();
@@ -390,8 +493,18 @@ async function enterApp() {
 }
 
 (async function init() {
+  if (new URLSearchParams(window.location.search).get('reset') === 'ok') {
+    toast('Password berhasil diubah. Silakan masuk dengan password baru.');
+    history.replaceState(null, '', window.location.pathname);
+  }
   try {
+    await getSupabase();
+    if (!session) {
+      showView(false);
+      return;
+    }
     await api('/auth/me');
+    $('#auth-email').value = session.user.email || '';
     await enterApp();
   } catch {
     showView(false);

@@ -1,18 +1,17 @@
-{
-  "name": "seo-geo-studio",
-  "version": "0.1.0",
+﻿{
+  "name": "artikelin",
+  "version": "0.2.0",
   "private": true,
-  "description": "SEO & GEO Automation Studio (MVP)",
+  "description": "Artikelin - SEO & GEO article automation",
   "main": "backend/server.js",
   "scripts": {
     "start": "node backend/server.js",
-    "migrate:supabase": "node scripts/migrate-supabase.js"
+    "dev": "node --watch backend/server.js"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "dependencies": {
-    "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "pg": "^8.13.1"

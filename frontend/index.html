@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Artikelin</title>
-  <link rel="stylesheet" href="/css/style.css?v=4">
+  <link rel="stylesheet" href="/css/style.css?v=5">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Lewati ke konten</a>
@@ -25,15 +25,25 @@
         <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
       </svg>
     </button>
-    <form id="login-form" class="card login-card">
+    <form id="auth-form" class="card login-card">
       <div class="login-header">
         <h1>Artikelin</h1>
         <p class="muted login-subtitle">AI-Powered Content Intelligence for Wordpress Articles</p>
       </div>
-      <label>Email <input type="email" id="login-email" required></label>
-      <label>Password <input type="password" id="login-password" required></label>
-      <button type="submit" class="btn primary login-submit">Masuk</button>
-      <p id="login-error" class="error"></p>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" data-auth-tab="login" role="tab">Masuk</button>
+        <button type="button" class="auth-tab" data-auth-tab="register" role="tab">Daftar</button>
+      </div>
+      <label>Email <input type="email" id="auth-email" autocomplete="email" required></label>
+      <label>Password <input type="password" id="auth-password" autocomplete="current-password" required minlength="6"></label>
+      <label id="auth-confirm-wrap" class="hidden">Ulangi password
+        <input type="password" id="auth-confirm" autocomplete="new-password" minlength="6">
+      </label>
+      <button type="submit" class="btn primary login-submit" id="auth-submit">Masuk</button>
+      <p id="auth-error" class="error"></p>
+      <p class="muted auth-links">
+        <button type="button" class="link-button" id="auth-forgot">Lupa password?</button>
+      </p>
     </form>
   </section>
 
@@ -184,7 +194,7 @@
           <h2>Generate & Publish Otomatis</h2>
           <label>Keyword (satu unik per baris)
             <textarea name="keywords" rows="6" placeholder="satu kata kunci per baris&#10;contoh: jasa seo jakarta&#10;website murah jakarta" required></textarea>
-            <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2–4 jam pada jam 06.00–23.00 WIB; maksimal 3 artikel/hari.</small>
+            <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2â€“4 jam pada jam 06.00â€“23.00 WIB; maksimal 3 artikel/hari.</small>
           </label>
           <label>Nama (untuk meta description)
             <input name="contact_name" placeholder="Contoh: Budi">
@@ -229,6 +239,7 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/js/app.js?v=4"></script>
+  <script src="/js/app.js?v=5"></script>
 </body>
 </html>
+

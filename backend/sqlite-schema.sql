@@ -1,11 +1,8 @@
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  created_at TEXT DEFAULT (datetime('now'))
-);
+-- Skema mode lokal (SQLite). Identitas user dikelola Supabase Auth, jadi tidak
+-- ada tabel users di sini: owner_id menyimpan auth.users.id sebagai TEXT.
 CREATE TABLE IF NOT EXISTS websites (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id TEXT NOT NULL,
   name TEXT NOT NULL,
   url TEXT NOT NULL,
   username TEXT NOT NULL,
@@ -13,8 +10,12 @@ CREATE TABLE IF NOT EXISTS websites (
   last_status TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS websites_owner_url_key ON websites (owner_id, url);
+CREATE INDEX IF NOT EXISTS websites_owner_idx ON websites (owner_id);
+
 CREATE TABLE IF NOT EXISTS articles (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id TEXT NOT NULL,
   website_id INTEGER REFERENCES websites(id) ON DELETE SET NULL,
   keyword TEXT NOT NULL,
   title TEXT,
@@ -32,8 +33,11 @@ CREATE TABLE IF NOT EXISTS articles (
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS articles_owner_idx ON articles (owner_id);
+
 CREATE TABLE IF NOT EXISTS article_jobs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id TEXT NOT NULL,
   website_id INTEGER REFERENCES websites(id) ON DELETE SET NULL,
   keyword TEXT NOT NULL,
   audience TEXT,
@@ -47,3 +51,5 @@ CREATE TABLE IF NOT EXISTS article_jobs (
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 );
+CREATE INDEX IF NOT EXISTS article_jobs_owner_idx ON article_jobs (owner_id);
+CREATE INDEX IF NOT EXISTS article_jobs_due_idx ON article_jobs (status, scheduled_at);

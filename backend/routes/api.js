@@ -1,25 +1,23 @@
 const express = require('express');
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { generateArticle } = require('../services/geminiService');
 const { testConnection, createDraft, getPost, syncYoast, isMissingPost } = require('../services/wordpressService');
 const { checkArticle } = require('../services/seoGeoEngine');
-const { createAuthCookie, clearAuthCookie, readUserId } = require('../authCookie');
+const { requireUser, readUser } = require('../middleware/auth');
 
 const router = express.Router();
 
-function requireAuth(req, res, next) {
-  if (readUserId(req)) return next();
-  return res.status(401).json({ error: 'Belum login' });
-}
+const requireAuth = requireUser;
 
 function handle(fn) {
   return async (req, res) => {
     try {
       await fn(req, res);
     } catch (err) {
-      res.status(err.status || 500).json({ error: err.message });
+      const status = err.status || 500;
+      if (status >= 500) console.error(err);
+      res.status(status).json({ error: status >= 500 ? 'Terjadi kesalahan pada server' : err.message });
     }
   };
 }
@@ -50,9 +48,22 @@ function buildMetaDescription({ keyword, contactName, contactPhone }, target = 1
   return `Cari ${kw}? Hubungi ${contact} untuk konsultasi dan informasi lengkap.`;
 }
 
-async function generateAndSave({ keyword, audience, location, websiteId, contactName, contactPhone }) {
+// Waktu selalu ditulis dari aplikasi (bukan NOW()/CURRENT_TIMESTAMP) supaya
+// SQL yang sama berlaku di Postgres maupun SQLite lokal.
+function nowIso() {
+  return new Date().toISOString();
+}
+
+async function generateAndSave({ keyword, audience, location, websiteId, contactName, contactPhone }, userId) {
   const kw = String(keyword).trim();
-  const site = websiteId ? await db.get('SELECT * FROM websites WHERE id = ?', [websiteId]) : null;
+  const site = websiteId
+    ? await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [websiteId, userId])
+    : null;
+  if (websiteId && !site) {
+    const err = new Error('Website tidak ditemukan');
+    err.status = 404;
+    throw err;
+  }
   let siteHost = '';
   try { if (site) siteHost = new URL(site.url).host; } catch {}
 
@@ -89,11 +100,11 @@ async function generateAndSave({ keyword, audience, location, websiteId, contact
   article.content_html += faqHtml ? `\n<h2>FAQ</h2>\n${faqHtml}` : '';
 
   const info = await db.run(`INSERT INTO articles
-    (website_id, keyword, title, meta_title, meta_description, slug, content_html, seo_score, geo_score, seo_report, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'generated')`,
-    [websiteId || null, kw, article.title, article.meta_title, article.meta_description,
+    (owner_id, website_id, keyword, title, meta_title, meta_description, slug, content_html, seo_score, geo_score, seo_report, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'generated')`,
+    [userId, websiteId || null, kw, article.title, article.meta_title, article.meta_description,
       article.slug, article.content_html, report.seoScore, report.geoScore, JSON.stringify(report)]);
-  return await getArticle(info.lastInsertRowid);
+  return await getArticle(info.lastInsertRowid, userId);
 }
 
 const POSTS_PER_DAY_LIMIT = 3;
@@ -111,10 +122,10 @@ function wibDateKey(isoOrDate) {
   return new Date(d.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-async function nextAvailableSlot(websiteId) {
+async function nextAvailableSlot(websiteId, userId) {
   const lastRow = await db.get(
-    "SELECT scheduled_at FROM article_jobs WHERE website_id=? AND status IN ('queued','processing') ORDER BY scheduled_at DESC LIMIT 1",
-    [websiteId]
+    "SELECT scheduled_at FROM article_jobs WHERE website_id=? AND owner_id=? AND status IN ('queued','processing') ORDER BY scheduled_at DESC LIMIT 1",
+    [websiteId, userId]
   );
 
   let candidate;
@@ -131,8 +142,8 @@ async function nextAvailableSlot(websiteId) {
   for (let i = 0; i < 366 * 24; i++) {
     const dateKey = wibDateKey(candidate);
     const jobsOnDay = await db.all(
-      "SELECT scheduled_at FROM article_jobs WHERE website_id=? AND status IN ('queued','processing','published')",
-      [websiteId]
+      "SELECT scheduled_at FROM article_jobs WHERE website_id=? AND owner_id=? AND status IN ('queued','processing','published')",
+      [websiteId, userId]
     );
     const dayCount = jobsOnDay.filter(row => wibDateKey(row.scheduled_at) === dateKey).length;
     if (dayCount < POSTS_PER_DAY_LIMIT) {
@@ -158,26 +169,10 @@ function clampToPublishingHours(candidate) {
   return new Date(wib.getTime() - 7 * 60 * 60 * 1000);
 }
 
-router.post('/auth/login', handle(async (req, res) => {
-  const { email, password } = req.body || {};
-  const user = await db.get('SELECT * FROM users WHERE email = ?', [String(email || '')]);
-  if (!user || !bcrypt.compareSync(String(password || ''), user.password_hash)) {
-    return res.status(401).json({ error: 'Email atau password salah' });
-  }
-  res.setHeader('Set-Cookie', createAuthCookie(user.id));
-  res.json({ ok: true });
-}));
-
-router.post('/auth/logout', (req, res) => {
-  res.setHeader('Set-Cookie', clearAuthCookie());
-  res.json({ ok: true });
-});
-
 router.get('/auth/me', async (req, res) => {
-  const userId = readUserId(req);
-  if (!userId) return res.status(401).json({ error: 'Belum login' });
-  const user = await db.get('SELECT id, email FROM users WHERE id = ?', [userId]);
-  res.json(user);
+  const user = await readUser(req);
+  if (!user) return res.status(401).json({ error: 'Belum login' });
+  res.json({ id: user.id, email: user.email });
 });
 
 router.get('/realtime/config', (req, res) => {
@@ -191,19 +186,20 @@ router.get('/realtime/config', (req, res) => {
 });
 
 router.get('/dashboard', requireAuth, handle(async (req, res) => {
-  const count = async sql => Number((await db.get(sql))?.n || 0);
+  const count = async (table, where = '') =>
+    Number((await db.get(`SELECT COUNT(*) n FROM ${table} WHERE owner_id = ?${where}`, [req.userId]))?.n || 0);
   res.json({
-    websites: await count('SELECT COUNT(*) n FROM websites'),
-    articles: await count('SELECT COUNT(*) n FROM articles'),
-    drafts: await count("SELECT COUNT(*) n FROM articles WHERE status = 'draft_wp'"),
-    published: await count("SELECT COUNT(*) n FROM articles WHERE status='published'"),
-    scheduled: await count("SELECT COUNT(*) n FROM article_jobs WHERE status='queued'"),
-    failed: await count("SELECT COUNT(*) n FROM articles WHERE status = 'failed'"),
+    websites: await count('websites'),
+    articles: await count('articles'),
+    drafts: await count('articles', " AND status = 'draft_wp'"),
+    published: await count('articles', " AND status = 'published'"),
+    scheduled: await count('article_jobs', " AND status = 'queued'"),
+    failed: await count('articles', " AND status = 'failed'"),
   });
 }));
 
 router.get('/websites', requireAuth, handle(async (req, res) => {
-  const rows = await db.all('SELECT id, name, url, username, last_status, created_at FROM websites ORDER BY id DESC');
+  const rows = await db.all('SELECT id, name, url, username, last_status, created_at FROM websites WHERE owner_id = ? ORDER BY id DESC', [req.userId]);
   res.json(rows);
 }));
 
@@ -215,22 +211,23 @@ router.post('/websites', requireAuth, handle(async (req, res) => {
   if (!/^https?:\/\//i.test(url)) {
     return res.status(400).json({ error: 'URL harus diawali http:// atau https://' });
   }
-  const info = await db.run('INSERT INTO websites (name, url, username, app_password) VALUES (?, ?, ?, ?)',
-    [name, url, username, app_password]);
+  const info = await db.run('INSERT INTO websites (owner_id, name, url, username, app_password) VALUES (?, ?, ?, ?, ?)',
+    [req.userId, name, url, username, app_password]);
   res.status(201).json({ id: info.lastInsertRowid });
 }));
 
 router.post('/websites/:id/test', requireAuth, handle(async (req, res) => {
-  const site = await db.get('SELECT * FROM websites WHERE id = ?', [req.params.id]);
+  const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [req.params.id, req.userId]);
   if (!site) return res.status(404).json({ error: 'Website tidak ditemukan' });
   const result = await testConnection(site);
-  await db.run('UPDATE websites SET last_status = ? WHERE id = ?',
-    [result.ok ? 'connected' : 'failed', site.id]);
+  await db.run('UPDATE websites SET last_status = ? WHERE id = ? AND owner_id = ?',
+    [result.ok ? 'connected' : 'failed', site.id, req.userId]);
   res.json(result);
 }));
 
 router.delete('/websites/:id', requireAuth, handle(async (req, res) => {
-  await db.run('DELETE FROM websites WHERE id = ?', [req.params.id]);
+  const result = await db.run('DELETE FROM websites WHERE id = ? AND owner_id = ?', [req.params.id, req.userId]);
+  if (!result.changes) return res.status(404).json({ error: 'Website tidak ditemukan' });
   res.json({ ok: true });
 }));
 
@@ -239,7 +236,7 @@ router.post('/articles/generate', requireAuth, handle(async (req, res) => {
   if (!keyword || !String(keyword).trim()) {
     return res.status(400).json({ error: 'Keyword wajib diisi' });
   }
-  const article = await generateAndSave({ keyword, audience, location, websiteId: website_id, contactName: contact_name, contactPhone: contact_phone });
+  const article = await generateAndSave({ keyword, audience, location, websiteId: website_id, contactName: contact_name, contactPhone: contact_phone }, req.userId);
   res.status(201).json(article);
 }));
 
@@ -254,8 +251,8 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
   if (!website_id) return res.status(400).json({ error: 'Pilih website tujuan' });
 
   const normalized = k => k.toLowerCase().replace(/\s+/g, ' ').trim();
-  const knownArticles = await db.all('SELECT keyword FROM articles WHERE website_id=?', [website_id]);
-  const knownJobs = await db.all("SELECT keyword FROM article_jobs WHERE website_id=? AND status!='cancelled'", [website_id]);
+  const knownArticles = await db.all('SELECT keyword FROM articles WHERE website_id=? AND owner_id=?', [website_id, req.userId]);
+  const knownJobs = await db.all("SELECT keyword FROM article_jobs WHERE website_id=? AND owner_id=? AND status!='cancelled'", [website_id, req.userId]);
   const used = new Set([...knownArticles, ...knownJobs].map(r => normalized(r.keyword)));
   const duplicateKeywords = list.filter(k => used.has(normalized(k)));
   if (duplicateKeywords.length) {
@@ -264,18 +261,18 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
     });
   }
 
-  const site = await db.get('SELECT * FROM websites WHERE id = ?', [website_id]);
+  const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [website_id, req.userId]);
   if (!site) return res.status(404).json({ error: 'Website tidak ditemukan' });
 
   const jobs = [];
 
   for (const keyword of list) {
-    const next = await nextAvailableSlot(website_id);
+    const next = await nextAvailableSlot(website_id, req.userId);
     const iso = next.slot;
 
     let article;
     try {
-      article = await generateAndSave({ keyword, audience, location, websiteId: website_id, contactName: contact_name, contactPhone: contact_phone });
+      article = await generateAndSave({ keyword, audience, location, websiteId: website_id, contactName: contact_name, contactPhone: contact_phone }, req.userId);
       validateGeneratedArticle(article);
     } catch (err) {
       // Generate gagal (mis. AI high demand): jangan simpan job/artikel gagal ke Supabase.
@@ -284,9 +281,9 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
     }
 
     const info = await db.run(`INSERT INTO article_jobs
-      (website_id, keyword, audience, location, scheduled_at, status, generated_article_id)
-      VALUES (?, ?, ?, ?, ?, 'queued', ?)`,
-      [website_id, keyword, audience || null, location || null, iso, article.id]);
+      (owner_id, website_id, keyword, audience, location, scheduled_at, status, generated_article_id)
+      VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)`,
+      [req.userId, website_id, keyword, audience || null, location || null, iso, article.id]);
     jobs.push({ id: info.lastInsertRowid, keyword, scheduled_at: iso, status: 'queued', article_id: article.id });
   }
 
@@ -294,26 +291,36 @@ router.post('/articles/generate-bulk', requireAuth, handle(async (req, res) => {
 }));
 
 router.post('/cron/process-scheduled', handle(async (req, res) => {
-  const loggedIn = Boolean(readUserId(req));
-  if (process.env.CRON_SECRET && !loggedIn) {
+  const user = await readUser(req);
+  if (!user) {
     const auth = req.get('authorization') || '';
-    if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
-      return res.status(401).json({ error: 'CRON_SECRET tidak cocok' });
+    if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
+      return res.status(401).json({ error: 'Tidak berwenang menjalankan penjadwal' });
     }
+    await syncMissingWordPressArticles();
   }
-  await syncMissingWordPressArticles();
 
-  const now = new Date();
-  const due = await db.all(
-    "SELECT * FROM article_jobs WHERE status='queued' AND scheduled_at<=? ORDER BY scheduled_at ASC",
-    [now.toISOString()]);
+  // Pemanggil ber-CRON_SECRET menjalankan antrean semua pengguna; pengguna biasa
+  // hanya menjalankan antreannya sendiri.
+  const due = user
+    ? await db.all(
+      "SELECT * FROM article_jobs WHERE status='queued' AND owner_id=? AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 10",
+      [user.id, new Date().toISOString()])
+    : await db.all(
+      "SELECT * FROM article_jobs WHERE status='queued' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 10",
+      [new Date().toISOString()]);
   const processed = [];
 
   for (const job of due) {
+    const claimed = await db.run(
+      "UPDATE article_jobs SET status='processing', updated_at=? WHERE id=? AND status='queued'",
+      [nowIso(), job.id]);
+    // Klaim atomik: instans cron lain mungkin sudah mengambil job yang sama.
+    if (!claimed.changes) continue;
+
     try {
-      await db.run("UPDATE article_jobs SET status='processing', updated_at=NOW() WHERE id=?", [job.id]);
       let article = job.generated_article_id
-        ? await getArticle(job.generated_article_id)
+        ? await getArticle(job.generated_article_id, job.owner_id)
         : null;
       if (!article) {
         article = await generateAndSave({
@@ -321,30 +328,30 @@ router.post('/cron/process-scheduled', handle(async (req, res) => {
           audience: job.audience,
           location: job.location,
           websiteId: job.website_id,
-        });
+        }, job.owner_id);
         await db.run("UPDATE article_jobs SET generated_article_id=? WHERE id=?", [article.id, job.id]);
       }
       validateGeneratedArticle(article);
-      const site = await db.get('SELECT * FROM websites WHERE id = ?', [job.website_id]);
+      const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [job.website_id, job.owner_id]);
       if (!site) throw new Error('Website tujuan tidak ditemukan');
       await wait(10 * 1000);
       const result = await createDraft(site, article, 'publish');
       if (!result.ok) throw new Error(result.message);
 
-      await db.run("UPDATE articles SET status='published', wp_post_id=?, wp_link=?, error=NULL, updated_at=NOW() WHERE id=?",
-        [result.id, result.link, article.id]);
-      await db.run("UPDATE article_jobs SET status='published', published_article_id=?, published_at=?, updated_at=NOW() WHERE id=?",
-        [article.id, now.toISOString(), job.id]);
+      await db.run("UPDATE articles SET status='published', wp_post_id=?, wp_link=?, error=NULL, updated_at=? WHERE id=? AND owner_id=?",
+        [result.id, result.link, nowIso(), article.id, job.owner_id]);
+      await db.run("UPDATE article_jobs SET status='published', published_article_id=?, published_at=?, updated_at=? WHERE id=?",
+        [article.id, nowIso(), nowIso(), job.id]);
       processed.push({ id: job.id, keyword: job.keyword, published: result.link });
     } catch (err) {
       if (err.aiGenerationFailure) {
         // Generate gagal (mis. AI high demand): hapus job & artikel terkait dari Supabase.
-        if (job.generated_article_id) await deleteArticleAndLinkedJobs(job.generated_article_id);
+        if (job.generated_article_id) await deleteArticleAndLinkedJobs(job.generated_article_id, job.owner_id);
         await db.run('DELETE FROM article_jobs WHERE id=?', [job.id]);
         processed.push({ id: job.id, keyword: job.keyword, failed: err.message, deleted: true });
       } else {
-        await db.run("UPDATE article_jobs SET status='failed', error=?, updated_at=NOW() WHERE id=?",
-          [err.message, job.id]);
+        await db.run("UPDATE article_jobs SET status='failed', error=?, updated_at=? WHERE id=?",
+          [err.message, nowIso(), job.id]);
         processed.push({ id: job.id, keyword: job.keyword, failed: err.message });
       }
     }
@@ -353,7 +360,7 @@ router.post('/cron/process-scheduled', handle(async (req, res) => {
 }));
 
 router.get('/articles', requireAuth, handle(async (req, res) => {
-  await syncMissingWordPressArticles();
+  await syncMissingWordPressArticles(req.userId);
   const rows = await db.all(`SELECT a.id, a.keyword, a.title, a.seo_score, a.geo_score, a.status, a.wp_link, a.created_at,
     w.name AS website_name,
     (SELECT j.scheduled_at FROM article_jobs j
@@ -361,12 +368,13 @@ router.get('/articles', requireAuth, handle(async (req, res) => {
       ORDER BY j.id DESC LIMIT 1) AS scheduled_at
     FROM articles a
     LEFT JOIN websites w ON w.id = a.website_id
-    ORDER BY a.id ASC LIMIT 100`);
+    WHERE a.owner_id = ?
+    ORDER BY a.id ASC LIMIT 100`, [req.userId]);
   res.json(rows);
 }));
 
 router.get('/jobs', requireAuth, handle(async (req, res) => {
-  await syncMissingWordPressArticles();
+  await syncMissingWordPressArticles(req.userId);
   const rows = await db.all(`SELECT j.id, j.website_id, w.name AS website_name,
     j.keyword, j.scheduled_at, j.status, j.generated_article_id, j.published_article_id, j.published_at, j.error, j.created_at
     ,a.title AS article_title, a.meta_description AS article_meta_description,
@@ -375,20 +383,21 @@ router.get('/jobs', requireAuth, handle(async (req, res) => {
     FROM article_jobs j
     LEFT JOIN websites w ON w.id = j.website_id
     LEFT JOIN articles a ON a.id = COALESCE(j.generated_article_id, j.published_article_id)
-    ORDER BY j.id ASC`);
+    WHERE j.owner_id = ?
+    ORDER BY j.id ASC`, [req.userId]);
   res.json(rows);
 }));
 
 router.get('/articles/:id', requireAuth, handle(async (req, res) => {
-  const row = await getArticle(req.params.id);
+  const row = await getArticle(req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
   const sync = await syncWordPressDeletion(row);
   if (sync.deleted) return res.status(404).json({ error: 'Artikel sudah dihapus di WordPress dan dihapus dari sistem.' });
-  res.json(await getArticle(req.params.id));
+  res.json(await getArticle(req.params.id, req.userId));
 }));
 
 router.put('/articles/:id', requireAuth, handle(async (req, res) => {
-  const row = await getArticle(req.params.id);
+  const row = await getArticle(req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
   const b = req.body || {};
   const next = {
@@ -401,39 +410,39 @@ router.put('/articles/:id', requireAuth, handle(async (req, res) => {
   };
   const report = checkArticle(next, row.keyword);
   await db.run(`UPDATE articles SET title=?, meta_title=?, meta_description=?, slug=?, content_html=?,
-    seo_score=?, geo_score=?, seo_report=?, status='generated', updated_at=NOW() WHERE id=?`,
+    seo_score=?, geo_score=?, seo_report=?, status='generated', updated_at=? WHERE id=? AND owner_id=?`,
     [next.title, next.meta_title, next.meta_description, next.slug, next.content_html,
-      report.seoScore, report.geoScore, JSON.stringify(report), row.id]);
-  res.json(await getArticle(row.id));
+      report.seoScore, report.geoScore, JSON.stringify(report), nowIso(), row.id, req.userId]);
+  res.json(await getArticle(row.id, req.userId));
 }));
 
 router.post('/articles/:id/draft', requireAuth, handle(async (req, res) => {
-  const row = await getArticle(req.params.id);
+  const row = await getArticle(req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
   const websiteId = req.body?.website_id || row.website_id;
-  const site = websiteId ? await db.get('SELECT * FROM websites WHERE id = ?', [websiteId]) : null;
+  const site = websiteId ? await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [websiteId, req.userId]) : null;
   if (!site) return res.status(400).json({ error: 'Pilih website WordPress dulu' });
 
   const publish = req.body?.publish === true;
   const wpStatus = publish ? 'publish' : 'draft';
   const result = await createDraft(site, row, wpStatus);
   if (!result.ok) {
-    await db.run("UPDATE articles SET status='failed', error=?, updated_at=NOW() WHERE id=?",
-      [result.message, row.id]);
+    await db.run("UPDATE articles SET status='failed', error=?, updated_at=? WHERE id=? AND owner_id=?",
+      [result.message, nowIso(), row.id, req.userId]);
     return res.status(result.status || 502).json({ error: result.message });
   }
   const newStatus = publish ? 'published' : 'draft_wp';
   await db.run(`UPDATE articles SET status=?, wp_post_id=?, wp_link=?, error=NULL, website_id=?,
-    updated_at=NOW() WHERE id=?`,
-    [newStatus, result.id, result.link, site.id, row.id]);
-  res.json(await getArticle(row.id));
+    updated_at=? WHERE id=? AND owner_id=?`,
+    [newStatus, result.id, result.link, site.id, nowIso(), row.id, req.userId]);
+  res.json(await getArticle(row.id, req.userId));
 }));
 
 router.post('/articles/:id/sync-yoast', requireAuth, handle(async (req, res) => {
-  const row = await getArticle(req.params.id);
+  const row = await getArticle(req.params.id, req.userId);
   if (!row) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
   const websiteId = row.website_id;
-  const site = websiteId ? await db.get('SELECT * FROM websites WHERE id = ?', [websiteId]) : null;
+  const site = websiteId ? await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [websiteId, req.userId]) : null;
   if (!site) return res.status(400).json({ error: 'Website WordPress artikel ini tidak ditemukan' });
 
   const result = await syncYoast(site, row);
@@ -443,44 +452,48 @@ router.post('/articles/:id/sync-yoast', requireAuth, handle(async (req, res) => 
   res.json({ ok: true, id: result.id, link: result.link });
 }));
 
-async function getArticle(id) {
-  const row = await db.get('SELECT * FROM articles WHERE id = ?', [id]);
+async function getArticle(id, userId) {
+  const row = await db.get('SELECT * FROM articles WHERE id = ? AND owner_id = ?', [id, userId]);
   if (row && row.seo_report) row.seo_report = JSON.parse(row.seo_report);
   return row;
 }
 
-async function deleteArticleAndLinkedJobs(articleId) {
-  await db.run('DELETE FROM article_jobs WHERE generated_article_id=? OR published_article_id=?', [articleId, articleId]);
-  const result = await db.run('DELETE FROM articles WHERE id=?', [articleId]);
+async function deleteArticleAndLinkedJobs(articleId, userId) {
+  await db.run('DELETE FROM article_jobs WHERE (generated_article_id=? OR published_article_id=?) AND owner_id=?', [articleId, articleId, userId]);
+  const result = await db.run('DELETE FROM articles WHERE id=? AND owner_id=?', [articleId, userId]);
   return result.changes > 0;
 }
 
 async function syncWordPressDeletion(article) {
   if (!article?.wp_post_id) return { deleted: false, checked: false };
-  const site = article.website_id ? await db.get('SELECT * FROM websites WHERE id = ?', [article.website_id]) : null;
+  const site = article.website_id
+    ? await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [article.website_id, article.owner_id])
+    : null;
   if (!site) return { deleted: false, checked: false, reason: 'website_not_found' };
 
   const post = await getPost(site, article.wp_post_id);
   if (post.ok) {
     if (post.post?.status === 'trash') {
-      await deleteArticleAndLinkedJobs(article.id);
+      await deleteArticleAndLinkedJobs(article.id, article.owner_id);
       return { deleted: true, checked: true, reason: 'wordpress_post_trashed' };
     }
     return { deleted: false, checked: true, status: post.post?.status || null };
   }
 
   if (isMissingPost(post)) {
-    await deleteArticleAndLinkedJobs(article.id);
+    await deleteArticleAndLinkedJobs(article.id, article.owner_id);
     return { deleted: true, checked: true, reason: post.message };
   }
 
   return { deleted: false, checked: true, error: post.message, status: post.status };
 }
 
-async function syncMissingWordPressArticles(limit = 100) {
+async function syncMissingWordPressArticles(userId, limit = 100) {
   const rows = await db.all(
-    "SELECT id, website_id, wp_post_id FROM articles WHERE wp_post_id IS NOT NULL AND website_id IS NOT NULL ORDER BY updated_at DESC LIMIT ?",
-    [limit]
+    `SELECT id, owner_id, website_id, wp_post_id FROM articles
+     WHERE wp_post_id IS NOT NULL AND website_id IS NOT NULL AND owner_id = ?
+     ORDER BY updated_at DESC LIMIT ?`,
+    [userId, limit]
   );
   let deleted = 0;
   let checked = 0;
