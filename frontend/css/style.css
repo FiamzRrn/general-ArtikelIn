@@ -258,6 +258,19 @@ button { cursor: pointer; }
   color: var(--ink);
   font-weight: 700;
 }
+<<<<<<< HEAD
+=======
+.tab.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--purple);
+}
+>>>>>>> 475136192e3be6781d9775e97c17898ce103badb
 .tab.active .tab-label { color: var(--muted); }
 
 .sidebar-collapsed .sidebar .brand { justify-content: center; padding: 0; }
