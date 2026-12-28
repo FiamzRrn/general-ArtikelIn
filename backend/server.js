@@ -8,20 +8,29 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const REQUIRED_ENV = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'GEMINI_API_KEY'];
-const missingEnv = REQUIRED_ENV.filter(key => !process.env[key]);
-if (missingEnv.length && IS_PROD) {
-  console.error(`Env wajib belum diset: ${missingEnv.join(', ')}`);
-  process.exit(1);
+const missingEnv = () => REQUIRED_ENV.filter(key => !process.env[key]);
+
+// Di serverless (Vercel) jangan process.exit: function tidak akan pernah bisa
+// membalas, sehingga penyebabnya tidak terlihat. Laporkan lewat /api/health.
+const IS_SERVERLESS = Boolean(process.env.VERCEL);
+
+function checkEnv() {
+  const missing = missingEnv();
+  const problems = [];
+  if (missing.length) problems.push(`env wajib belum diset: ${missing.join(', ')}`);
+  if (IS_PROD && !process.env.CRON_SECRET) {
+    problems.push('CRON_SECRET belum diset; endpoint penjadwal akan menolak semua permintaan');
+  }
+  if (IS_PROD && !process.env.DATABASE_URL) {
+    problems.push('DATABASE_URL belum diset; data akan hilang setiap instance berhenti');
+  }
+  return problems;
 }
-if (missingEnv.length) {
-  console.warn(`[peringatan] Env belum diset: ${missingEnv.join(', ')}. Login/generate tidak akan berfungsi.`);
-}
-if (IS_PROD && !process.env.CRON_SECRET) {
-  console.error('CRON_SECRET wajib diset di produksi agar endpoint penjadwal tidak terbuka.');
-  process.exit(1);
-}
-if (IS_PROD && !process.env.DATABASE_URL) {
-  console.warn('[peringatan] DATABASE_URL kosong di produksi; data akan hilang setiap instance berhenti.');
+
+const envProblems = checkEnv();
+if (envProblems.length) {
+  envProblems.forEach(p => console.error(`[konfigurasi] ${p}`));
+  if (IS_PROD && !IS_SERVERLESS) process.exit(1);
 }
 
 function supabaseOrigins() {
@@ -53,7 +62,13 @@ app.use((req, res, next) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, db: require('./db').kind, time: new Date().toISOString() });
+  const problems = checkEnv();
+  res.status(problems.length ? 503 : 200).json({
+    ok: problems.length === 0,
+    db: require('./db').kind,
+    time: new Date().toISOString(),
+    problems,
+  });
 });
 
 app.use('/api', apiRouter);
