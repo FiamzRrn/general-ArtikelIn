@@ -52,7 +52,6 @@ Tanpa `DATABASE_URL`, aplikasi memakai SQLite lokal di `data/studio.db` (cukup u
 | --- | --- | --- |
 | `SUPABASE_URL` | ya | URL project Supabase |
 | `SUPABASE_ANON_KEY` | ya | Publishable key (`sb_publishable_...`), aman dikirim ke browser |
-| `SUPABASE_SERVICE_ROLE_KEY` | tidak | Tidak dipakai kode saat ini; hanya placeholder untuk tugas admin di server |
 | `DATABASE_URL` | produksi | Connection string Postgres dari **Connect > Transaction pooler** (port `6543`). Kosong = SQLite lokal |
 | `GEMINI_API_KEY` | ya | Kunci Gemini |
 | `CREDENTIALS_KEY` | produksi | Kunci AES-256-GCM (hex 64 karakter) untuk enkripsi Application Password WordPress |
