@@ -160,17 +160,11 @@ button { cursor: pointer; }
   border-right: 1px solid var(--line);
   width: var(--sidebar-w);
   min-width: 0;
-  transition: width 280ms cubic-bezier(.22, 1, .36, 1), padding 280ms ease, box-shadow 280ms ease;
+  transition: width 280ms cubic-bezier(.22, 1, .36, 1), padding 280ms ease;
 }
 .sidebar-collapsed .sidebar {
   width: var(--sidebar-rail-w);
   padding: 0 10px 16px;
-}
-.sidebar-collapsed .sidebar.sidebar-peek {
-  z-index: 30;
-  width: var(--sidebar-w);
-  padding: 0 12px 16px;
-  box-shadow: var(--shadow);
 }
 
 .brand {
@@ -181,6 +175,14 @@ button { cursor: pointer; }
   min-height: 56px;
   padding: 0 8px;
   border-bottom: 1px solid var(--line);
+}
+.brand-home {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
 }
 .brand-mark {
   display: grid;
@@ -195,14 +197,26 @@ button { cursor: pointer; }
   box-shadow: 0 3px 12px rgba(110, 82, 217, .35);
   color: #fff;
   font-weight: 700;
+  transition: opacity 150ms ease;
 }
+.sidebar-expand {
+  position: absolute;
+  inset: 0;
+  display: none;
+  padding: 0;
+  border-color: transparent;
+  background: var(--sidebar);
+  opacity: 0;
+  pointer-events: none;
+}
+.sidebar .sidebar-expand { width: 34px; height: 34px; }
+.sidebar-expand svg { transform: rotate(180deg); }
 .brand-copy { flex: 1; min-width: 0; }
 .brand strong { display: block; font-size: 14px; }
 .brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
 .sidebar-toggle { flex: none; width: 34px; height: 34px; }
 .sidebar-toggle svg { transition: transform 260ms ease; }
 .sidebar-collapsed .sidebar-toggle svg { transform: rotate(180deg); }
-.sidebar-collapsed .sidebar.sidebar-peek .sidebar-toggle svg { transform: none; }
 
 .nav-label {
   margin: 28px 8px 8px;
@@ -256,12 +270,20 @@ button { cursor: pointer; }
 }
 .tab.active .tab-label { color: var(--purple); }
 
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .brand { justify-content: center; padding: 0; }
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .brand-copy,
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .sidebar-toggle,
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .tab-label,
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .logout-label { display: none; }
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .tab {
+.sidebar-collapsed .sidebar .brand { justify-content: center; padding: 0; }
+.sidebar-collapsed .sidebar .brand-copy,
+.sidebar-collapsed .sidebar .tab-label,
+.sidebar-collapsed .sidebar .logout-label { display: none; }
+.sidebar-collapsed .sidebar .sidebar-toggle { display: none; }
+.sidebar-collapsed .sidebar .sidebar-expand { display: grid; }
+.sidebar-collapsed .brand-home:hover .sidebar-expand,
+.sidebar-collapsed .brand-home:focus-within .sidebar-expand {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sidebar-collapsed .brand-home:hover .brand-mark,
+.sidebar-collapsed .brand-home:focus-within .brand-mark { opacity: 0; }
+.sidebar-collapsed .sidebar .tab {
   justify-content: center;
   gap: 0;
   padding: 0;
@@ -282,13 +304,13 @@ button { cursor: pointer; }
   color: var(--logout-hover-ink);
 }
 .sidebar-logout svg { flex: none; }
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .sidebar-logout {
+.sidebar-collapsed .sidebar .sidebar-logout {
   justify-content: center;
   padding: 0;
   border-color: transparent;
   background: transparent;
 }
-.sidebar-collapsed .sidebar:not(.sidebar-peek) .sidebar-logout:hover {
+.sidebar-collapsed .sidebar .sidebar-logout:hover {
   border-color: transparent;
   background: var(--surface-hover);
 }
@@ -644,9 +666,7 @@ label small, .muted { color: var(--muted); }
     padding: 8px 12px;
   }
   .brand { padding: 0; }
-  .sidebar-collapsed .sidebar:not(.sidebar-peek) .brand { justify-content: space-between; }
-  .sidebar-collapsed .sidebar:not(.sidebar-peek) .brand-copy { display: block; }
-  .sidebar-collapsed .sidebar:not(.sidebar-peek) .sidebar-toggle { display: grid; }
+  .sidebar-collapsed .sidebar .brand { justify-content: center; }
   .sidebar-collapsed .tabs,
   .sidebar-collapsed .sidebar-logout { display: none; }
   .nav-label { display: none; }

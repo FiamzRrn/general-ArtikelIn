@@ -157,55 +157,29 @@ document.querySelectorAll('.theme-toggle').forEach(button => {
 
 // ---------- Sidebar ----------
 const appView = $('#app-view');
-const sidebar = $('#sidebar');
 const sidebarToggle = $('#sidebar-toggle');
-const sidebarPeekTrigger = $('#sidebar-peek-trigger');
-
-function updateSidebarToggle() {
-  const expanded = !appView.classList.contains('sidebar-collapsed') || sidebar.classList.contains('sidebar-peek');
-  const label = expanded ? 'Sembunyikan sidebar' : 'Tampilkan sidebar';
-  sidebarToggle.setAttribute('aria-expanded', String(expanded));
-  sidebarToggle.setAttribute('aria-label', label);
-  sidebarToggle.title = label;
-}
+const sidebarExpand = $('#sidebar-expand');
 
 function applySidebar(collapsed) {
   appView.classList.toggle('sidebar-collapsed', collapsed);
-  sidebar.classList.remove('sidebar-peek');
-  updateSidebarToggle();
+  const label = collapsed ? 'Tampilkan sidebar' : 'Sembunyikan sidebar';
+  [sidebarToggle, sidebarExpand].forEach(button => {
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  });
 }
 
 applySidebar(localStorage.getItem('sidebarCollapsed') === 'true');
 
-function setSidebarPeek(peeking) {
-  if (!appView.classList.contains('sidebar-collapsed') || window.matchMedia('(max-width: 680px)').matches) return;
-  sidebar.classList.toggle('sidebar-peek', peeking);
-  updateSidebarToggle();
+function toggleSidebar() {
+  const collapsed = !appView.classList.contains('sidebar-collapsed');
+  localStorage.setItem('sidebarCollapsed', String(collapsed));
+  applySidebar(collapsed);
 }
 
-sidebarPeekTrigger.addEventListener('pointerenter', () => setSidebarPeek(true));
-
-sidebar.addEventListener('pointerleave', () => {
-  if (!sidebar.contains(document.activeElement)) setSidebarPeek(false);
-});
-sidebar.addEventListener('focusin', () => setSidebarPeek(true));
-sidebar.addEventListener('focusout', event => {
-  if (!event.relatedTarget || !sidebar.contains(event.relatedTarget)) setSidebarPeek(false);
-});
-
-sidebarToggle.addEventListener('click', () => {
-  if (appView.classList.contains('sidebar-collapsed')) {
-    if (window.matchMedia('(max-width: 680px)').matches) {
-      localStorage.setItem('sidebarCollapsed', 'false');
-      applySidebar(false);
-    } else {
-      setSidebarPeek(false);
-    }
-    return;
-  }
-  localStorage.setItem('sidebarCollapsed', 'true');
-  applySidebar(true);
-});
+sidebarToggle.addEventListener('click', toggleSidebar);
+sidebarExpand.addEventListener('click', toggleSidebar);
 
 const loaders = {
   dashboard: async () => {
