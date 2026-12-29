@@ -37,7 +37,10 @@ npm.cmd start
 
 Buka `http://localhost:3000`.
 
-Isi `.env` minimal: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `GEMINI_API_KEY`.
+Isi `.env` minimal: `SUPABASE_URL` dan `SUPABASE_ANON_KEY`.
+`GEMINI_API_KEY` boleh dikosongkan: setiap pengguna mengisi API key Gemini-nya sendiri
+lewat **Pengaturan > API Key Gemini** (disimpan terenkripsi per akun). Env hanya
+dipakai sebagai fallback bila key akun belum ada, misalnya untuk pemasangan satu pengguna.
 Tanpa `DATABASE_URL`, aplikasi memakai SQLite lokal di `data/studio.db` (cukup untuk mencoba UI).
 
 ## Setup Supabase
@@ -81,7 +84,7 @@ Bila provider Google belum diaktifkan di Supabase, Supabase mengembalikan error
 | `SUPABASE_URL` | ya | URL project Supabase |
 | `SUPABASE_ANON_KEY` | ya | Publishable key (`sb_publishable_...`), aman dikirim ke browser |
 | `DATABASE_URL` | produksi | Connection string Postgres dari **Connect > Transaction pooler** (port `6543`). Kosong = SQLite lokal |
-| `GEMINI_API_KEY` | ya | Kunci Gemini |
+| `GEMINI_API_KEY` | tidak | Fallback kunci Gemini. Normalnya diisi per pengguna lewat **Pengaturan > API Key Gemini** |
 | `CREDENTIALS_KEY` | produksi | Kunci AES-256-GCM (hex 64 karakter) untuk enkripsi Application Password WordPress dan kredensial Search Console |
 | `CRON_SECRET` | ya | Rahasia endpoint `/api/cron/process-scheduled` |
 | `INDEXNOW_KEY` | tidak | Fallback kunci IndexNow global. Normalnya diisi per website lewat UI |
@@ -114,6 +117,8 @@ Semua endpoint di bawah `/api` dan selain `/api/health`, `/api/realtime/config`,
 - `PUT /api/websites/:id/index-config` — setel kunci IndexNow dan property GSC per website
 - `POST /api/websites/:id/test-indexnow`, `POST /api/websites/:id/test-gsc`
 - `GET|PUT|DELETE /api/settings/gsc` — kredensial service account Search Console (tidak pernah dikirim balik)
+- `GET|PUT|DELETE /api/settings/gemini` — API key Gemini per akun (terenkripsi, hanya hint yang dikirim balik)
+- `POST /api/settings/gemini/test` — uji API key tersimpan tanpa memakai kuota generate
 - `GET|PUT /api/settings` — preferensi konten, batas artikel per hari, dan kuota generate
 - `POST /api/articles/generate`, `POST /api/articles/generate-bulk`
 - `GET /api/articles?limit=&offset=`, `GET|PUT|DELETE /api/articles/:id`, `POST /api/articles/:id/draft`, `POST /api/articles/:id/sync-yoast`
@@ -166,14 +171,17 @@ belum dikonfigurasi, status langsung `unavailable` dengan `next_check_at = NULL`
 supaya antrean tidak pernah macet. Artikel yang masih `Crawled - currently not indexed`
 setelah dua percobaan ditandai `needs_refresh = 1` dan muncul di dasbor.
 
-**Keamanan kredensial.** `gsc_service_account_json` dan `gsc_private_key` disimpan
-terenkripsi AES-256-GCM (`v1:<iv>:<tag>:<cipher>`) memakai `CREDENTIALS_KEY`
-(fallback `SESSION_SECRET`). Endpoint `GET /api/settings/gsc` hanya mengembalikan
-`configured`, email tersamar, dan asal nilai — tidak pernah nilai mentahnya.
+**Keamanan kredensial.** `gsc_service_account_json`, `gsc_private_key`, dan
+`gemini_api_key` disimpan terenkripsi AES-256-GCM (`v1:<iv>:<tag>:<cipher>`) memakai
+`CREDENTIALS_KEY` (fallback `SESSION_SECRET`). Endpoint `GET /api/settings/gsc` dan
+`GET /api/settings/gemini` hanya mengembalikan status, nilai tersamar, dan asal
+nilai — tidak pernah nilai mentahnya.
 
 ## Kuota dan rate limit
 
-Pendaftaran terbuka dengan satu `GEMINI_API_KEY` bersama, jadi pemakaian dibatasi berlapis:
+Pendaftaran terbuka, jadi pemakaian dibatasi berlapis. Setiap pengguna memakai
+API key Gemini-nya sendiri lewat **Pengaturan > API Key Gemini**; bila akun belum
+mengisi key, server memakai fallback `GEMINI_API_KEY` dari env.
 
 - **Kuota harian** per akun (`user_settings.daily_generate_limit`, default 10). Setiap generate dicatat di `usage_events`; bila habis, endpoint mengembalikan `429`.
 - **Rate limit** in-memory per instance untuk generate, bulk, dan penulisan settings.

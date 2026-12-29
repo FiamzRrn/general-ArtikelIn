@@ -7,7 +7,7 @@ const apiRouter = require('./routes/api');
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-const REQUIRED_ENV = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'GEMINI_API_KEY'];
+const REQUIRED_ENV = ['SUPABASE_URL', 'SUPABASE_ANON_KEY'];
 const missingEnv = () => REQUIRED_ENV.filter(key => !process.env[key]);
 
 // Di serverless (Vercel) jangan process.exit: function tidak akan pernah bisa

@@ -1,10 +1,12 @@
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
-// Mengembalikan teks JSON hasil Gemini. API key hanya dibaca di backend.
-async function generateArticle({ keyword, audience, location, siteUrl }) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    const err = new Error('GEMINI_API_KEY belum diisi di file .env');
+// Mengembalikan teks JSON hasil Gemini. API key hanya dibaca di backend:
+// nilai milik pengguna dari database, env hanya fallback.
+async function generateArticle({ keyword, audience, location, siteUrl, apiKey, model }) {
+  const key = String(apiKey || process.env.GEMINI_API_KEY || '').trim();
+  const activeModel = String(model || process.env.GEMINI_MODEL || DEFAULT_MODEL).trim();
+  if (!key) {
+    const err = new Error('API key Gemini belum diisi. Simpan dulu di Pengaturan atau isi GEMINI_API_KEY di .env');
     err.status = 400;
     throw err;
   }
@@ -34,10 +36,10 @@ Aturan:
 Kembalikan HANYA JSON valid dengan kunci:
 {"title":"","meta_title":"","meta_description":"","slug":"","content_html":"","faq":[{"q":"","a":""}]}`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent`;
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.6 },
@@ -70,4 +72,38 @@ Kembalikan HANYA JSON valid dengan kunci:
   return parsed;
 }
 
-module.exports = { generateArticle };
+function resolveCredential(apiKey, model) {
+  return {
+    key: String(apiKey || process.env.GEMINI_API_KEY || '').trim(),
+    model: String(model || process.env.GEMINI_MODEL || DEFAULT_MODEL).trim(),
+  };
+}
+
+// Ping ringan untuk memverifikasi key/model tanpa memakai prompt artikel penuh.
+async function verifyKey({ apiKey, model } = {}) {
+  const { key, model: activeModel } = resolveCredential(apiKey, model);
+  if (!key) return { ok: false, status: 400, message: 'API key Gemini belum diisi' };
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent`;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Balas dengan satu kata: ok' }] }],
+        generationConfig: { maxOutputTokens: 8, temperature: 0 },
+      }),
+    });
+  } catch (err) {
+    return { ok: false, status: 502, message: `Tidak bisa menghubungi Gemini: ${err.message}` };
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    return { ok: false, status: res.status, model: activeModel, message: `Gemini HTTP ${res.status}: ${body.slice(0, 200)}` };
+  }
+  const data = await res.json().catch(() => null);
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  return { ok: true, status: 200, model: activeModel, message: text ? 'Key valid, model merespons.' : 'Key valid, tetapi respons kosong.' };
+}
+
+module.exports = { DEFAULT_MODEL, generateArticle, resolveCredential, verifyKey };

@@ -615,7 +615,7 @@ async function loadSettings() {
       if (field) field.value = s[key] ?? '';
     });
   $('#settings-msg').textContent = '';
-  await loadGscSettings();
+  await Promise.all([loadGeminiSettings(), loadGscSettings()]);
 }
 
 $('#settings-form').addEventListener('submit', async (e) => {
@@ -701,6 +701,79 @@ document.addEventListener('click', async (e) => {
 });
 
 // ---------- Google Search Console creds ----------
+async function loadGeminiSettings() {
+  const box = $('#gemini-status');
+  if (!box) return;
+  try {
+    const s = await api('/settings/gemini');
+    box.textContent = s.configured ? `Siap dipakai${s.key_hint ? ` (${s.key_hint})` : ''}` : 'Belum ada API key';
+    box.className = `badge ${s.configured ? (s.sources?.api_key === 'env' ? 'warn' : 'ok') : 'warn'}`;
+    $('#gemini-encryption').textContent = s.configured
+      ? `Enkripsi: ${s.encryption} · model ${s.model}${s.sources?.api_key === 'env' ? ' · dari .env' : ''}`
+      : 'Tanpa API key, generate artikel akan gagal.';
+    const form = $('#gemini-form');
+    if (form && !form.elements.gemini_model.value) form.elements.gemini_model.value = s.model || '';
+    $('#gemini-msg').textContent = s.error || '';
+  } catch (err) {
+    box.textContent = 'Gagal memuat status';
+    box.className = 'badge bad';
+    $('#gemini-msg').textContent = err.message;
+  }
+}
+
+$('#gemini-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  if (!String(f.gemini_api_key || '').trim() && !String(f.gemini_model || '').trim()) {
+    $('#gemini-msg').textContent = 'Isi API key terlebih dahulu.';
+    return;
+  }
+  const btn = $('#gemini-save');
+  btn.disabled = true;
+  $('#gemini-msg').textContent = 'Menyimpan API key...';
+  try {
+    const r = await api('/settings/gemini', {
+      method: 'PUT',
+      body: { api_key: f.gemini_api_key, model: f.gemini_model },
+    });
+    const keySent = Boolean(String(f.gemini_api_key || '').trim());
+    e.target.elements.gemini_api_key.value = '';
+    await loadGeminiSettings();
+    if (keySent) {
+      $('#gemini-msg').textContent = `API key tersimpan (enkripsi: ${r.encryption}). Jalankan Test untuk memverifikasi.`;
+    } else {
+      $('#gemini-msg').textContent = `Model diubah ke ${r.model}. API key tidak diubah.`;
+    }
+  } catch (err) {
+    $('#gemini-msg').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#gemini-test').addEventListener('click', async () => {
+  $('#gemini-msg').textContent = 'Menguji API key Gemini...';
+  try {
+    const r = await api('/settings/gemini/test', { method: 'POST' });
+    $('#gemini-msg').textContent = r.message || (r.ok ? 'API key valid.' : 'API key belum bisa dipakai.');
+  } catch (err) {
+    $('#gemini-msg').textContent = err.message;
+  }
+});
+
+$('#gemini-clear').addEventListener('click', async () => {
+  if (!confirm('Hapus API key Gemini? Generate artikel akan gagal sampai key diisi lagi.')) return;
+  try {
+    const r = await api('/settings/gemini', { method: 'DELETE' });
+    $('#gemini-msg').textContent = r.configured
+      ? `Key akun dihapus, masih memakai fallback ${r.sources?.api_key === 'env' ? '.env' : 'server'}.`
+      : 'API key Gemini dihapus.';
+    await loadGeminiSettings();
+  } catch (err) {
+    $('#gemini-msg').textContent = err.message;
+  }
+});
+
 async function loadGscSettings() {
   const box = $('#gsc-status');
   if (!box) return;

@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
-const { generateArticle } = require('../services/geminiService');
+const { generateArticle, verifyKey } = require('../services/geminiService');
 const { testConnection, createDraft, getPost, syncYoast, isMissingPost } = require('../services/wordpressService');
 const { checkArticle } = require('../services/seoGeoEngine');
 const { requireUser, readUser } = require('../middleware/auth');
@@ -112,7 +112,20 @@ async function generateAndSave({ keyword, audience, location, websiteId, contact
 
   let ai;
   try {
-    ai = await generateArticle({ keyword: kw, audience, location, siteUrl: site?.url });
+    const gemini = await settingsStore.geminiConfig(userId);
+    if (gemini.error) {
+      const err = new Error(gemini.error);
+      err.status = 400;
+      throw err;
+    }
+    ai = await generateArticle({
+      keyword: kw,
+      audience,
+      location,
+      siteUrl: site?.url,
+      apiKey: gemini.api_key,
+      model: gemini.model,
+    });
   } catch (err) {
     err.aiGenerationFailure = true;
     throw err;
@@ -343,6 +356,69 @@ router.delete('/settings/gsc', requireAuth, rateGuard('write'), handle(async (re
     encryption: config.encryption,
     sources: config.sources,
   });
+}));
+
+// Sama seperti GSC: API key Gemini tidak pernah dikirim balik ke browser,
+// hanya status dan hint yang tidak bisa dipakai ulang.
+router.get('/settings/gemini', requireAuth, handle(async (req, res) => {
+  const config = await settingsStore.geminiConfig(req.userId);
+  res.json({
+    configured: Boolean(config.api_key),
+    key_hint: config.api_key ? settingsStore.maskHint(config.api_key) : null,
+    model: config.model,
+    stored: config.stored,
+    encryption: config.encryption,
+    sources: config.sources,
+    error: config.error,
+  });
+}));
+
+router.put('/settings/gemini', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const b = req.body || {};
+  const apiKey = String(b.api_key || '').trim();
+  const model = String(b.model || '').trim();
+  if (!apiKey && !model) {
+    return res.status(400).json({ error: 'Isi API key Gemini atau nama model yang ingin diubah' });
+  }
+  if (apiKey && apiKey.length < 20) {
+    return res.status(400).json({ error: 'API key Gemini terlalu pendek. Salin ulang dari Google AI Studio.' });
+  }
+  if (model && !/^[a-zA-Z0-9._-]{3,64}$/.test(model)) {
+    return res.status(400).json({ error: 'Nama model tidak valid: gunakan huruf, angka, titik, garis bawah, atau tanda hubung' });
+  }
+  const config = await settingsStore.saveGeminiConfig(req.userId, { api_key: apiKey, model });
+  res.json({
+    ok: true,
+    configured: Boolean(config.api_key),
+    key_hint: config.api_key ? settingsStore.maskHint(config.api_key) : null,
+    model: config.model,
+    stored: config.stored,
+    encryption: config.encryption,
+    sources: config.sources,
+  });
+}));
+
+router.delete('/settings/gemini', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const config = await settingsStore.clearGeminiConfig(req.userId);
+  res.json({
+    ok: true,
+    configured: Boolean(config.api_key),
+    model: config.model,
+    stored: config.stored,
+    encryption: config.encryption,
+    sources: config.sources,
+  });
+}));
+
+// Uji key tanpa memakai kuota generate: satu panggilan ringan ke Gemini.
+router.post('/settings/gemini/test', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const config = await settingsStore.geminiConfig(req.userId);
+  if (!config.api_key) {
+    return res.json({ ok: false, configured: false, message: 'API key Gemini belum disimpan.' });
+  }
+  if (config.error) return res.json({ ok: false, configured: true, message: config.error });
+  const result = await verifyKey({ apiKey: config.api_key, model: config.model });
+  res.json({ ...result, configured: true, model: config.model });
 }));
 
 router.get('/websites', requireAuth, handle(async (req, res) => {

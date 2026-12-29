@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Artikelin</title>
-  <link rel="stylesheet" href="/css/style.css?v=9">
+  <link rel="stylesheet" href="/css/style.css?v=11">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Lewati ke konten</a>
@@ -330,6 +330,28 @@
           <button type="submit" class="btn primary">Simpan Pengaturan</button>
           <p id="settings-msg" class="muted"></p>
         </form>
+        <form id="gemini-form" class="card form-grid">
+          <h2>API Key Gemini</h2>
+          <p class="muted">Kunci ini dipakai untuk generate artikel. Disimpan terenkripsi di server dan tidak pernah dikirim balik ke browser.</p>
+          <div class="status-line">
+            <span id="gemini-status" class="badge neutral">Memuat...</span>
+            <span id="gemini-encryption" class="muted"></span>
+          </div>
+          <label>API key
+            <input name="gemini_api_key" type="password" autocomplete="off" placeholder="AIza...">
+            <small>Dapatkan dari Google AI Studio. Kosongkan bila tidak ingin mengubah key tersimpan.</small>
+          </label>
+          <label>Model
+            <input name="gemini_model" placeholder="gemini-3.5-flash-lite">
+            <small>Kosongkan untuk memakai model bawaan server.</small>
+          </label>
+          <div class="row-actions">
+            <button type="submit" class="btn primary" id="gemini-save">Simpan API key</button>
+            <button type="button" class="btn" id="gemini-test">Test</button>
+            <button type="button" class="btn danger" id="gemini-clear">Hapus key</button>
+          </div>
+          <p id="gemini-msg" class="muted"></p>
+        </form>
         <form id="gsc-form" class="card form-grid">
           <h2>Google Search Console</h2>
           <p class="muted">Simpan service account agar sistem dapat memantau status index dan mengirim sitemap. Kredensial dienkripsi di server dan tidak pernah dikirim balik ke browser.</p>
@@ -367,7 +389,7 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/js/app.js?v=9"></script>
+  <script src="/js/app.js?v=11"></script>
 </body>
 </html>
 
