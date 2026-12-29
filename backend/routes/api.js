@@ -7,6 +7,11 @@ const { checkArticle } = require('../services/seoGeoEngine');
 const { requireUser, readUser } = require('../middleware/auth');
 const quota = require('../quota');
 const credentials = require('../credentials');
+const similarity = require('../services/similarityService');
+const indexNow = require('../services/indexNowService');
+const gsc = require('../services/googleSearchConsole');
+const settingsStore = require('../services/settingsStore');
+const indexMonitor = require('../services/indexMonitorService');
 
 const router = express.Router();
 
@@ -143,6 +148,7 @@ async function generateAndSave({ keyword, audience, location, websiteId, contact
     [userId, websiteId || null, kw, article.title, article.meta_title, article.meta_description,
       article.slug, article.content_html, report.seoScore, report.geoScore, JSON.stringify(report)]);
   await quota.recordUsage(userId, { kind: 'generate', articleId: info.lastInsertRowid });
+  await similarity.saveFingerprint(info.lastInsertRowid, article.content_html);
   return await getArticle(info.lastInsertRowid, userId);
 }
 
@@ -235,6 +241,7 @@ router.get('/dashboard', requireAuth, handle(async (req, res) => {
     scheduled: await count('article_jobs', " AND status = 'queued'"),
     failed: await count('articles', " AND status = 'failed'"),
     quota: await quota.checkQuota(req.userId),
+    index: await indexMonitor.stats(req.userId).catch(() => null),
   });
 }));
 
@@ -275,27 +282,144 @@ router.put('/settings', requireAuth, rateGuard('write'), handle(async (req, res)
   res.json(await quota.getSettings(req.userId));
 }));
 
+// Kredensial GSC tidak pernah dikirim balik ke browser: hanya status boolean
+// dan hint yang tidak bisa dipakai ulang.
+router.get('/settings/gsc', requireAuth, handle(async (req, res) => {
+  const config = await settingsStore.gscConfig(req.userId);
+  const saved = Boolean(config.json || (config.email && config.key));
+  const usable = Boolean(gsc.parseCredentials(config));
+  res.json({
+    configured: saved,
+    usable,
+    email: config.email ? settingsStore.maskHint(config.email) : null,
+    has_json: Boolean(config.json),
+    has_private_key: Boolean(config.key),
+    sitemap_url: config.sitemap_url || null,
+    encryption: config.encryption,
+    sources: config.sources,
+    error: config.error || (saved && !usable
+      ? 'Kredensial tersimpan tidak bisa dipakai: private key tidak valid. Hapus lalu simpan ulang service account.'
+      : null),
+  });
+}));
+
+router.put('/settings/gsc', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const b = req.body || {};
+  const creds = gsc.parseCredentials({ json: b.json, email: b.email, key: b.private_key || b.key });
+  if (!creds) {
+    // Izinkan pembaruan sitemap saja bila kredensial lama masih tersimpan utuh.
+    const existing = await settingsStore.gscConfig(req.userId);
+    const hasStored = Boolean(gsc.parseCredentials(existing));
+    const sitemapOnly = Boolean(String(b.sitemap_url || '').trim()) && !b.json && !b.email && !b.private_key && !b.key;
+    if (!(hasStored && sitemapOnly)) {
+      return res.status(400).json({ error: 'Kredensial tidak lengkap: isi JSON service account utuh, atau pasangan client_email + private_key' });
+    }
+  }
+  const config = await settingsStore.saveGscConfig(req.userId, {
+    json: b.json,
+    email: b.email || creds?.client_email,
+    key: b.private_key || b.key || creds?.private_key,
+    sitemap_url: b.sitemap_url,
+  });
+  gsc.clearTokenCache();
+  res.json({
+    ok: true,
+    configured: Boolean(config.json || (config.email && config.key)),
+    email: config.email ? settingsStore.maskHint(config.email) : null,
+    has_json: Boolean(config.json),
+    has_private_key: Boolean(config.key),
+    sitemap_url: config.sitemap_url || null,
+    encryption: config.encryption,
+    sources: config.sources,
+  });
+}));
+
+router.delete('/settings/gsc', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const config = await settingsStore.clearGscConfig(req.userId);
+  gsc.clearTokenCache();
+  res.json({
+    ok: true,
+    configured: Boolean(config.json || (config.email && config.key)),
+    encryption: config.encryption,
+    sources: config.sources,
+  });
+}));
+
 router.get('/websites', requireAuth, handle(async (req, res) => {
-  const rows = await db.all('SELECT id, name, url, username, last_status, created_at FROM websites WHERE owner_id = ? ORDER BY id DESC', [req.userId]);
+  const rows = await db.all(`SELECT id, name, url, username, last_status, created_at,
+    CASE WHEN indexnow_key IS NOT NULL AND indexnow_key <> '' THEN 1 ELSE 0 END AS has_indexnow_key,
+    gsc_site_url, gsc_sitemap_url
+    FROM websites WHERE owner_id = ? ORDER BY id DESC`, [req.userId]);
   res.json(rows);
 }));
 
 router.post('/websites', requireAuth, handle(async (req, res) => {
-  const { name, url, username, app_password } = req.body || {};
+  const { name, url, username, app_password, indexnow_key, gsc_site_url, gsc_sitemap_url } = req.body || {};
   if (!name || !url || !username || !app_password) {
     return res.status(400).json({ error: 'name, url, username, app_password wajib diisi' });
   }
   if (!/^https?:\/\//i.test(url)) {
     return res.status(400).json({ error: 'URL harus diawali http:// atau https://' });
   }
+  const key = String(indexnow_key || '').trim();
+  if (key && !indexNow.isValidKey(key)) {
+    return res.status(400).json({ error: 'Kunci IndexNow tidak valid: gunakan 8-128 huruf, angka, atau tanda hubung' });
+  }
   const cleanUrl = normalizeUrl(url);
   const existing = await db.get('SELECT id FROM websites WHERE owner_id = ? AND url = ?', [req.userId, cleanUrl]);
   if (existing) {
     return res.status(409).json({ error: 'Website dengan URL tersebut sudah terdaftar' });
   }
-  const info = await db.run('INSERT INTO websites (owner_id, name, url, username, app_password) VALUES (?, ?, ?, ?, ?)',
-    [req.userId, name, cleanUrl, username, credentials.encrypt(app_password)]);
+  const info = await db.run(`INSERT INTO websites
+    (owner_id, name, url, username, app_password, indexnow_key, gsc_site_url, gsc_sitemap_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [req.userId, name, cleanUrl, username, credentials.encrypt(app_password), key || null,
+      String(gsc_site_url || '').trim() || null, String(gsc_sitemap_url || '').trim() || null]);
   res.status(201).json({ id: info.lastInsertRowid });
+}));
+
+// Konfigurasi kanal index dipisah dari data WordPress supaya kredensial index
+// bisa diubah tanpa menyentuh application password.
+router.put('/websites/:id/index-config', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [req.params.id, req.userId]);
+  if (!site) return res.status(404).json({ error: 'Website tidak ditemukan' });
+  const b = req.body || {};
+  const key = b.indexnow_key === undefined ? site.indexnow_key : String(b.indexnow_key || '').trim();
+  if (key && !indexNow.isValidKey(key)) {
+    return res.status(400).json({ error: 'Kunci IndexNow tidak valid: gunakan 8-128 huruf, angka, atau tanda hubung' });
+  }
+  const gscSite = b.gsc_site_url === undefined ? site.gsc_site_url : String(b.gsc_site_url || '').trim() || null;
+  const gscSitemap = b.gsc_sitemap_url === undefined ? site.gsc_sitemap_url : String(b.gsc_sitemap_url || '').trim() || null;
+  await db.run('UPDATE websites SET indexnow_key = ?, gsc_site_url = ?, gsc_sitemap_url = ? WHERE id = ? AND owner_id = ?',
+    [key || null, gscSite, gscSitemap, site.id, req.userId]);
+  res.json({
+    ok: true,
+    indexnow_key: key || null,
+    has_indexnow_key: Boolean(key),
+    gsc_site_url: gscSite,
+    gsc_sitemap_url: gscSitemap,
+    key_file_url: key ? indexNow.keyFileUrl(new URL(site.url).host, key, { indexnow_key: key }) : null,
+  });
+}));
+
+router.post('/websites/:id/test-indexnow', requireAuth, handle(async (req, res) => {
+  const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [req.params.id, req.userId]);
+  if (!site) return res.status(404).json({ error: 'Website tidak ditemukan' });
+  if (!indexNow.resolveKey(site)) {
+    return res.status(400).json({ ok: false, error: 'Kunci IndexNow belum diisi untuk website ini' });
+  }
+  const result = await indexNow.verifyKey(null, site);
+  res.status(result.ok ? 200 : (result.status === 404 ? 404 : 400)).json(result);
+}));
+
+router.post('/websites/:id/test-gsc', requireAuth, handle(async (req, res) => {
+  const site = await db.get('SELECT * FROM websites WHERE id = ? AND owner_id = ?', [req.params.id, req.userId]);
+  if (!site) return res.status(404).json({ error: 'Website tidak ditemukan' });
+  if (!await gsc.isConfigured(req.userId)) {
+    return res.json({ ok: false, configured: false, message: 'Google Search Console belum dikonfigurasi. Simpan kredensial service account dulu.' });
+  }
+  const result = await gsc.verifyAccess(indexMonitor.siteUrlFor(site), req.userId);
+  res.json(result);
 }));
 
 router.post('/websites/:id/test', requireAuth, handle(async (req, res) => {
@@ -450,6 +574,8 @@ router.post('/cron/process-scheduled', handle(async (req, res) => {
       await db.run("UPDATE article_jobs SET status='published', published_article_id=?, published_at=?, updated_at=? WHERE id=?",
         [article.id, nowIso(), nowIso(), job.id]);
       processed.push({ id: job.id, keyword: job.keyword, published: result.link });
+      // Kanal index tidak boleh menggagalkan publish: afterPublish menelan error.
+      await indexMonitor.afterPublish({ id: article.id, owner_id: job.owner_id, website_id: site.id, wp_link: result.link });
     } catch (err) {
       if (err.aiGenerationFailure) {
         // Generate gagal (mis. AI high demand): hapus job & artikel terkait dari Supabase.
@@ -463,14 +589,24 @@ router.post('/cron/process-scheduled', handle(async (req, res) => {
       }
     }
   }
-  res.json({ ok: true, processed });
+  // Pemeriksaan index dibatasi supaya setiap cron tidak melebihi kuota GSC.
+  const indexChecked = await indexMonitor.processDue(2, user ? user.id : null).catch(() => []);
+  if (!user) await similarity.backfillFingerprints(null, 20).catch(() => 0);
+  res.json({ ok: true, processed, indexChecked });
 }));
 
 router.get('/articles', requireAuth, handle(async (req, res) => {
   await syncMissingWordPressArticles(req.userId);
   const { limit, offset } = pageParams(req);
   const rows = await db.all(`SELECT a.id, a.keyword, a.title, a.seo_score, a.geo_score, a.status, a.wp_link, a.created_at,
+    a.needs_refresh,
     w.name AS website_name,
+    (SELECT s.status FROM index_submissions s WHERE s.article_id = a.id AND s.owner_id = a.owner_id
+      ORDER BY s.id DESC LIMIT 1) AS index_status,
+    (SELECT s.coverage_state FROM index_submissions s WHERE s.article_id = a.id AND s.owner_id = a.owner_id
+      ORDER BY s.id DESC LIMIT 1) AS index_coverage,
+    (SELECT s.last_checked_at FROM index_submissions s WHERE s.article_id = a.id AND s.owner_id = a.owner_id
+      ORDER BY s.id DESC LIMIT 1) AS index_checked_at,
     (SELECT j.scheduled_at FROM article_jobs j
       WHERE j.generated_article_id = a.id OR j.published_article_id = a.id
       ORDER BY j.id DESC LIMIT 1) AS scheduled_at
@@ -542,6 +678,21 @@ router.post('/articles/:id/draft', requireAuth, handle(async (req, res) => {
 
   const publish = req.body?.publish === true;
   const wpStatus = publish ? 'publish' : 'draft';
+
+  // Deteksi nyaris duplikat hanya untuk publikasi; draf masih boleh diuji.
+  if (publish) {
+    const duplicate = await similarity.findDuplicate(
+      { content: row.content_html, fp: similarity.fingerprint(row.content_html) },
+      { excludeId: row.id, websiteId: site.id, ownerId: req.userId }
+    ).catch(() => ({ duplicate: false }));
+    if (duplicate.duplicate) {
+      return res.status(409).json({
+        error: `Konten terlalu mirip (${Math.round(duplicate.score * 100)}%) dengan artikel "${duplicate.title}". Ubah isi artikel sebelum dipublikasikan.`,
+        duplicate,
+      });
+    }
+  }
+
   const result = await createDraft(site, row, wpStatus);
   if (!result.ok) {
     await db.run("UPDATE articles SET status='failed', error=?, updated_at=? WHERE id=? AND owner_id=?",
@@ -552,7 +703,25 @@ router.post('/articles/:id/draft', requireAuth, handle(async (req, res) => {
   await db.run(`UPDATE articles SET status=?, wp_post_id=?, wp_link=?, error=NULL, website_id=?,
     updated_at=? WHERE id=? AND owner_id=?`,
     [newStatus, result.id, result.link, site.id, nowIso(), row.id, req.userId]);
-  res.json(await getArticle(row.id, req.userId));
+  await similarity.saveFingerprint(row.id, row.content_html, req.userId);
+
+  let index = null;
+  if (publish) {
+    index = await indexMonitor.afterPublish({
+      id: row.id, owner_id: req.userId, website_id: site.id, wp_link: result.link,
+    });
+  }
+  res.json({ ...(await getArticle(row.id, req.userId)), index });
+}));
+
+router.post('/articles/:id/resubmit-index', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const row = await getArticle(req.params.id, req.userId);
+  if (!row) return res.status(404).json({ error: 'Artikel tidak ditemukan' });
+  if (!row.wp_link) return res.status(400).json({ error: 'Artikel belum punya URL publik. Publikasikan ke WordPress dulu.' });
+  // Masuk antrean dulu supaya submit_state lama tidak menimpa hasil push baru.
+  await indexMonitor.enqueue(req.userId, { url: row.wp_link, articleId: row.id, websiteId: row.website_id });
+  const result = await indexMonitor.push(req.userId, row.wp_link, row.website_id);
+  res.json({ ok: result.ok, url: row.wp_link, ...result });
 }));
 
 router.post('/articles/:id/sync-yoast', requireAuth, handle(async (req, res) => {
@@ -625,5 +794,29 @@ async function syncMissingWordPressArticles(userId, limit = 100) {
 function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+
+router.get('/index/status', requireAuth, handle(async (req, res) => {
+  res.json(await indexMonitor.stats(req.userId));
+}));
+
+router.get('/index/submissions', requireAuth, handle(async (req, res) => {
+  const { limit, offset } = pageParams(req);
+  const rows = await db.all(`SELECT s.id, s.url, s.article_id, s.website_id, s.status, s.submit_state, s.attempts,
+    s.next_check_at, s.last_checked_at, s.coverage_state, s.message, s.created_at,
+    w.name AS website_name, a.title AS article_title
+    FROM index_submissions s
+    LEFT JOIN websites w ON w.id = s.website_id
+    LEFT JOIN articles a ON a.id = s.article_id
+    WHERE s.owner_id = ?
+    ORDER BY s.id DESC LIMIT ? OFFSET ?`, [req.userId, limit, offset]);
+  res.json(rows);
+}));
+
+router.post('/index/check', requireAuth, rateGuard('write'), handle(async (req, res) => {
+  const url = String(req.body?.url || '').trim();
+  if (!url) return res.status(400).json({ error: 'URL wajib diisi' });
+  const result = await indexMonitor.check(req.userId, url);
+  res.json(result);
+}));
 
 module.exports = router;

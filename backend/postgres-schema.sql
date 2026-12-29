@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS websites (
   username TEXT NOT NULL,
   app_password TEXT NOT NULL,
   last_status TEXT,
+  indexnow_key TEXT,
+  gsc_site_url TEXT,
+  gsc_sitemap_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS websites_owner_url_key ON websites (owner_id, url);
@@ -32,6 +35,8 @@ CREATE TABLE IF NOT EXISTS articles (
   wp_post_id BIGINT,
   wp_link TEXT,
   error TEXT,
+  content_fp TEXT,
+  needs_refresh INTEGER DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -55,3 +60,31 @@ CREATE TABLE IF NOT EXISTS article_jobs (
 );
 CREATE INDEX IF NOT EXISTS article_jobs_owner_idx ON article_jobs (owner_id);
 CREATE INDEX IF NOT EXISTS article_jobs_due_idx ON article_jobs (status, scheduled_at);
+
+CREATE TABLE IF NOT EXISTS settings (
+  owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  value TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (owner_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS index_submissions (
+  id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  article_id BIGINT REFERENCES articles(id) ON DELETE SET NULL,
+  website_id BIGINT REFERENCES websites(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  submit_state TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_check_at TIMESTAMPTZ,
+  last_checked_at TIMESTAMPTZ,
+  coverage_state TEXT,
+  message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (owner_id, url)
+);
+CREATE INDEX IF NOT EXISTS index_submissions_owner_idx ON index_submissions (owner_id, status);
+CREATE INDEX IF NOT EXISTS index_submissions_due_idx ON index_submissions (status, next_check_at);

@@ -381,7 +381,7 @@ main {
 
 .kpi-strip {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   margin-bottom: 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -561,6 +561,55 @@ input, select, textarea {
 textarea { resize: vertical; }
 input:focus, select:focus, textarea:focus { border-color: var(--input-focus); outline: 3px solid var(--input-ring); }
 label small, .muted { color: var(--muted); }
+
+.form-fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+}
+.form-fieldset legend {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.input-inline { display: flex; gap: 8px; align-items: center; }
+.input-inline input { flex: 1 1 auto; min-width: 0; }
+.input-inline .btn { white-space: nowrap; }
+.status-line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.google-btn {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--input-border);
+}
+.google-btn:hover { border-color: var(--blue-light); }
 
 .drawer-backdrop {
   position: fixed;

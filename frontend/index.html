@@ -1,10 +1,10 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Artikelin</title>
-  <link rel="stylesheet" href="/css/style.css?v=7">
+  <link rel="stylesheet" href="/css/style.css?v=8">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Lewati ke konten</a>
@@ -41,6 +41,16 @@
       </label>
       <button type="submit" class="btn primary login-submit" id="auth-submit">Masuk</button>
       <p id="auth-error" class="error"></p>
+      <div class="auth-divider"><span>atau</span></div>
+      <button type="button" class="btn login-submit google-btn" id="auth-google">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+          <path fill="#FBBC05" d="M10.53 28.59A14.5 14.5 0 0 1 9.77 24c0-1.6.28-3.14.76-4.59l-7.97-6.19A23.94 23.94 0 0 0 0 24c0 3.88.93 7.54 2.56 10.78l7.97-6.19z"></path>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.9l-7.97 6.19C6.51 42.62 14.62 48 24 48z"></path>
+        </svg>
+        Masuk dengan Google
+      </button>
       <p class="muted auth-links">
         <button type="button" class="link-button" id="auth-forgot">Lupa password?</button>
       </p>
@@ -146,6 +156,28 @@
           <div class="kpi"><span id="stat-scheduled">0</span><small>Menunggu</small></div>
           <div class="kpi"><span id="stat-quota">-</span><small>Kuota hari ini</small></div>
         </div>
+        <div class="kpi-strip" aria-label="Ringkasan index">
+          <div class="kpi"><span id="stat-indexed">0</span><small>Terindeks</small></div>
+          <div class="kpi"><span id="stat-not-indexed">0</span><small>Belum terindeks</small></div>
+          <div class="kpi"><span id="stat-index-pending">0</span><small>Antrean index</small></div>
+          <div class="kpi"><span id="stat-needs-refresh">0</span><small>Perlu refresh</small></div>
+          <div class="kpi"><span id="stat-channels">-</span><small>Kanal aktif</small></div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Auto-indexing</p>
+              <h2>Antrean Index</h2>
+            </div>
+            <button type="button" class="btn small" id="refresh-index-rows">Muat ulang</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>URL</th><th>Website</th><th>Status</th><th>Coverage GSC</th><th>Diperiksa</th><th>Pesan</th></tr></thead>
+              <tbody id="index-rows"><tr><td colspan="6" class="empty-row">Memuat antrean index...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
         <div class="panel-card jobs-panel">
           <div class="panel-head">
             <div>
@@ -177,7 +209,19 @@
           <label>Nama <input name="name" required></label>
           <label>URL WordPress <input name="url" placeholder="https://contoh.com" required><small>Masukkan alamat situs root, tanpa <code>/wp-admin</code>.</small></label>
           <label>Username WordPress <input name="username" required></label>
-          <label>Application Password <input name="app_password" type="password" required></label>
+          <label>Application Password <input name="app_password" type="password" required><small>Buat di WP Admin â†’ Users â†’ Profile â†’ Application Passwords.</small></label>
+          <fieldset class="form-fieldset">
+            <legend>Kanal Index</legend>
+            <label>IndexNow key
+              <div class="input-inline">
+                <input name="indexnow_key" placeholder="32 karakter hex" pattern="[A-Za-z0-9-]{8,128}">
+                <button type="button" class="btn small" id="generate-indexnow-key">Generate</button>
+              </div>
+              <small>Bersifat publik. Unggah berkas <code>&lt;key&gt;.txt</code> berisi kunci ini ke root domain. Dipakai Bing, Yandex, Seznam, Naver â€” bukan Google.</small>
+            </label>
+            <label>GSC site URL <input name="gsc_site_url" placeholder="https://contoh.com/"><small>Property Search Console, mis. <code>https://contoh.com/</code> atau <code>sc-domain:contoh.com</code>. Kosongkan untuk memakai host website.</small></label>
+            <label>GSC sitemap URL <input name="gsc_sitemap_url" placeholder="https://contoh.com/sitemap_index.xml"><small>Kosongkan untuk memakai <code>https://&lt;host&gt;/sitemap_index.xml</code>.</small></label>
+          </fieldset>
           <button type="submit" class="btn primary">Simpan Website</button>
           <p id="website-msg" class="muted"></p>
         </form>
@@ -185,10 +229,29 @@
           <h2>Daftar Website</h2>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Nama</th><th>URL</th><th>User</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>Nama</th><th>URL</th><th>User</th><th>Status</th><th>Kanal Index</th><th></th></tr></thead>
               <tbody id="website-rows"></tbody>
             </table>
           </div>
+        </div>
+        <div class="card">
+          <h2>Atur Kanal Index</h2>
+          <p class="muted">Ubah kredensial kanal index tanpa menyentuh data WordPress.</p>
+          <form id="index-config-form" class="form-grid">
+            <label>Website
+              <select name="website_id" id="index-config-website"></select>
+            </label>
+            <label>IndexNow key
+              <div class="input-inline">
+                <input name="indexnow_key" placeholder="32 karakter hex" pattern="[A-Za-z0-9-]{8,128}">
+                <button type="button" class="btn small" id="generate-indexnow-key-2">Generate</button>
+              </div>
+            </label>
+            <label>GSC site URL <input name="gsc_site_url" placeholder="https://contoh.com/"></label>
+            <label>GSC sitemap URL <input name="gsc_sitemap_url" placeholder="https://contoh.com/sitemap_index.xml"></label>
+            <button type="submit" class="btn primary">Simpan Kanal Index</button>
+            <p id="index-config-msg" class="muted"></p>
+          </form>
         </div>
       </section>
 
@@ -201,7 +264,7 @@
           <h2>Generate & Publish Otomatis</h2>
           <label>Keyword (satu unik per baris)
             <textarea name="keywords" rows="6" placeholder="satu kata kunci per baris&#10;contoh: jasa seo jakarta&#10;website murah jakarta" required></textarea>
-            <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2–4 jam pada jam 06.00–23.00 WIB; batas artikel per hari mengikuti Pengaturan.</small>
+            <small>Semua keyword masuk antrian yang sama. Jadwal diperiksa sebelum keyword disimpan: jika ada artikel terjadwal, keyword baru mengikuti urutan dengan gap acak 2â€“4 jam pada jam 06.00â€“23.00 WIB; batas artikel per hari mengikuti Pengaturan.</small>
           </label>
           <label>Nama (untuk meta description)
             <input name="contact_name" placeholder="Contoh: Budi">
@@ -230,7 +293,7 @@
           <h2>Daftar Artikel</h2>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>ID</th><th>Keyword</th><th>Website</th><th>Jadwal (WIB)</th><th>SEO</th><th>GEO</th><th>Status</th><th>Hasil</th></tr></thead>
+              <thead><tr><th>ID</th><th>Keyword</th><th>Website</th><th>Jadwal (WIB)</th><th>SEO</th><th>GEO</th><th>Status</th><th>Index</th><th>Hasil</th></tr></thead>
               <tbody id="article-rows"></tbody>
             </table>
           </div>
@@ -266,6 +329,34 @@
           <button type="submit" class="btn primary">Simpan Pengaturan</button>
           <p id="settings-msg" class="muted"></p>
         </form>
+        <form id="gsc-form" class="card form-grid">
+          <h2>Google Search Console</h2>
+          <p class="muted">Simpan service account agar sistem dapat memantau status index dan mengirim sitemap. Kredensial dienkripsi di server dan tidak pernah dikirim balik ke browser.</p>
+          <div class="status-line">
+            <span id="gsc-status" class="badge neutral">Memuat...</span>
+            <span id="gsc-encryption" class="muted"></span>
+          </div>
+          <label>JSON service account
+            <textarea name="gsc_json" rows="5" placeholder='{"type":"service_account","client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----\n..."}'></textarea>
+            <small>Tempel isi berkas JSON utuh. Boleh juga JSON base64.</small>
+          </label>
+          <label>atau client email
+            <input name="gsc_email" placeholder="nama@proyek.iam.gserviceaccount.com">
+          </label>
+          <label>Private key
+            <textarea name="gsc_key" rows="4" placeholder="-----BEGIN PRIVATE KEY-----\n..."></textarea>
+          </label>
+          <label>URL sitemap default
+            <input name="gsc_sitemap_url" placeholder="https://contoh.com/sitemap_index.xml">
+            <small>Dipakai bila website tidak punya sitemap sendiri.</small>
+          </label>
+          <div class="row-actions">
+            <button type="submit" class="btn primary" id="gsc-save">Simpan kredensial</button>
+            <button type="button" class="btn" id="gsc-test">Test</button>
+            <button type="button" class="btn danger" id="gsc-clear">Hapus kredensial</button>
+          </div>
+          <p id="gsc-msg" class="muted"></p>
+        </form>
       </section>
     </main>
     </div>
@@ -275,7 +366,7 @@
   </section>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/js/app.js?v=7"></script>
+  <script src="/js/app.js?v=8"></script>
 </body>
 </html>
 
