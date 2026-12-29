@@ -212,8 +212,16 @@ button { cursor: pointer; }
 .sidebar .sidebar-expand { width: 34px; height: 34px; }
 .sidebar-expand svg { transform: rotate(180deg); }
 .brand-copy { flex: 1; min-width: 0; }
-.brand strong { display: block; font-size: 14px; }
-.brand small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; }
+.brand strong,
+.brand small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brand strong { font-size: 13.5px; line-height: 1.25; }
+.brand small { margin-top: 1px; color: var(--muted); font-size: 11px; }
+.brand small:empty { display: none; }
 .sidebar-toggle { flex: none; width: 34px; height: 34px; }
 .sidebar-toggle svg { transition: transform 260ms ease; }
 .sidebar-collapsed .sidebar-toggle svg { transform: rotate(180deg); }

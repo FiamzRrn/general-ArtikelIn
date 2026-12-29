@@ -833,8 +833,49 @@ async function setupRealtime() {
     .subscribe();
 }
 
+// ---------- Identitas akun di sidebar ----------
+// Username diambil dari metadata Supabase (nama lengkap Google, atau bagian
+// sebelum @ pada email), lalu dirapikan jadi satu kata unik.
+function accountName() {
+  const user = session?.user || {};
+  const meta = user.user_metadata || {};
+  const raw = meta.full_name || meta.name || meta.user_name || '';
+  if (String(raw).trim()) return String(raw).trim();
+  const email = String(user.email || '');
+  return email ? email.split('@')[0] : '';
+}
+
+function initialsOf(name, email) {
+  const clean = String(name || '').replace(/[^\p{L}\p{N}\s._-]/gu, ' ').trim();
+  const words = clean.split(/[\s._-]+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  if (words.length === 1) return words[0][0].toUpperCase();
+  const mail = String(email || '');
+  return mail ? mail[0].toUpperCase() : '?';
+}
+
+function renderAccount() {
+  const user = session?.user || {};
+  const email = String(user.email || '');
+  const name = accountName();
+  const mark = $('#brand-mark');
+  const label = $('#brand-name');
+  const sub = $('#brand-sub');
+  if (!mark && !label) return;
+  if (mark) mark.textContent = initialsOf(name, email);
+  if (label) {
+    label.textContent = name || 'Akun';
+    label.title = email || name || 'Akun';
+  }
+  if (sub) {
+    sub.textContent = email;
+    sub.title = email;
+  }
+}
+
 async function enterApp() {
   showView(true);
+  renderAccount();
   document.querySelector('.tab[data-tab="dashboard"]').click();
   setupRealtime().catch(() => {});
   if (!window.__schedulePolling) {

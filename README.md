@@ -55,7 +55,7 @@ Tanpa `DATABASE_URL`, aplikasi memakai SQLite lokal di `data/studio.db` (cukup u
 Login Google memakai OAuth Supabase, jadi tidak ada kode OAuth di aplikasi ini.
 
 1. Buka [Google Cloud Console](https://console.cloud.google.com/apis/credentials) > **Create credentials** > **OAuth client ID** > tipe **Web application**.
-2. Tambahkan **Authorized redirect URI**: `https://<project-ref>.supabase.co/auth/v1/callback`.
+2. Tambahkan **Authorized redirect URI**: `https://bhnknmajwxqrrmsrfaxq.supabase.co/auth/v1/callback`.
    Redirect ini milik Supabase, bukan domain aplikasi.
 3. Salin **Client ID** dan **Client secret**.
 4. Di dashboard Supabase > **Authentication > Providers > Google**: aktifkan provider, tempel Client ID + Client secret, simpan.
